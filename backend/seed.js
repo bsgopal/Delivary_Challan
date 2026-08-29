@@ -30,18 +30,18 @@ async function seed() {
     user.role     = 'admin';
     user.isActive = true;
     await user.save();
-    console.log(`✓ Platform owner updated  (mobile: ${PLATFORM_OWNER_MOBILE})`);
+    console.log(`✓ System Admin updated  (mobile: ${PLATFORM_OWNER_MOBILE})`);
   } else {
     await User.create({
-      name:         PLATFORM_OWNER_NAME  || 'Platform Owner',
+      name:         PLATFORM_OWNER_NAME  || 'System Admin',
       mobileNumber: PLATFORM_OWNER_MOBILE,
-      email:        PLATFORM_OWNER_EMAIL || 'owner@example.com',
+      email:        PLATFORM_OWNER_EMAIL || 'admin@example.com',
       password:     PLATFORM_OWNER_PASSWORD,
       role:         'admin',
       isActive:     true,
       licenceId:    null,
     });
-    console.log(`✓ Platform owner created  (mobile: ${PLATFORM_OWNER_MOBILE})`);
+    console.log(`✓ System Admin created  (mobile: ${PLATFORM_OWNER_MOBILE})`);
   }
 
   await mongoose.disconnect();

@@ -692,7 +692,110 @@ function Settings({ user, onLogout }) {
             </Paper>
           </Grid>
 
-          {/* Action Buttons */}
+          {/* Stock & Barcode SKU Configuration */}
+          <Grid item xs={12}>
+            <Paper elevation={3} sx={{ p: 3 }}>
+              <Typography variant="h6" sx={{ fontWeight: 800, mb: 2, color: '#007185' }}>
+                📦 Stock & Barcode SKU Configuration
+              </Typography>
+              <Divider sx={{ mb: 2 }} />
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label="SKU Prefix"
+                    size="small"
+                    fullWidth
+                    value={settings.stockConfig?.skuPrefix ?? 'RG'}
+                    onChange={e => setSettings(prev => ({
+                      ...prev,
+                      stockConfig: { ...(prev.stockConfig || {}), skuPrefix: e.target.value }
+                    }))}
+                    helperText="e.g. RG → labels like RG-0001"
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel>Label Mode</InputLabel>
+                    <Select
+                      label="Label Mode"
+                      value={settings.stockConfig?.skuMode ?? 'piece'}
+                      onChange={e => setSettings(prev => ({
+                        ...prev,
+                        stockConfig: { ...(prev.stockConfig || {}), skuMode: e.target.value }
+                      }))}
+                    >
+                      <MenuItem value="piece">Piece — 1 label per unit (50 qty → 50 labels)</MenuItem>
+                      <MenuItem value="bulk">Bulk — 1 label per bundle (50 qty ÷ 12 bulk → 4 bulk + 2 piece labels)</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                {(settings.stockConfig?.skuMode ?? 'piece') === 'bulk' && (
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      label="Pieces per Bulk Bundle"
+                      size="small"
+                      fullWidth
+                      type="number"
+                      inputProps={{ min: 2 }}
+                      value={settings.stockConfig?.bulkSize ?? 12}
+                      onChange={e => setSettings(prev => ({
+                        ...prev,
+                        stockConfig: { ...(prev.stockConfig || {}), bulkSize: Math.max(2, parseInt(e.target.value) || 12) }
+                      }))}
+                      helperText="Number of pieces that make 1 bulk label"
+                    />
+                  </Grid>
+                )}
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label="SKU Number Pad Length"
+                    size="small"
+                    fullWidth
+                    type="number"
+                    inputProps={{ min: 2, max: 10 }}
+                    value={settings.stockConfig?.skuPadLength ?? 4}
+                    onChange={e => setSettings(prev => ({
+                      ...prev,
+                      stockConfig: { ...(prev.stockConfig || {}), skuPadLength: Math.max(2, parseInt(e.target.value) || 4) }
+                    }))}
+                    helperText="Zero-padding digits for sequential number"
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    label="Next SKU Number"
+                    size="small"
+                    fullWidth
+                    type="number"
+                    inputProps={{ min: 1 }}
+                    value={settings.stockConfig?.skuNextNumber ?? 1}
+                    onChange={e => setSettings(prev => ({
+                      ...prev,
+                      stockConfig: { ...(prev.stockConfig || {}), skuNextNumber: Math.max(1, parseInt(e.target.value) || 1) }
+                    }))}
+                    helperText="Auto-increments with each stock creation"
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <Box sx={{ p: 1.5, border: '2px dashed #007185', borderRadius: 1, textAlign: 'center', background: '#f2f9fa' }}>
+                    <Typography variant="caption" sx={{ color: '#565959', display: 'block' }}>
+                      Preview SKU
+                    </Typography>
+                    <Typography variant="h5" sx={{ fontWeight: 800, color: '#007185', letterSpacing: 2, fontFamily: 'monospace' }}>
+                      {(settings.stockConfig?.skuPrefix ?? 'RG')}-{String(settings.stockConfig?.skuNextNumber ?? 1).padStart(settings.stockConfig?.skuPadLength ?? 4, '0')}
+                    </Typography>
+                    {(settings.stockConfig?.skuMode ?? 'piece') === 'bulk' && (
+                      <Typography variant="caption" sx={{ color: '#007185' }}>
+                        Bulk size: {settings.stockConfig?.bulkSize ?? 12} pcs/bundle
+                      </Typography>
+                    )}
+                  </Box>
+                </Grid>
+              </Grid>
+            </Paper>
+          </Grid>
+
+
           <Grid item xs={12}>
             <Paper elevation={3} sx={{ p: 3 }}>
               <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>

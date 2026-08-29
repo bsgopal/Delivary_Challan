@@ -24,30 +24,57 @@ const protect = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // ── Platform owner bypass – NO LICENCE CHECKING ──────────────────────
-    if (decoded.isPlatformOwner) {
+    // ── Platform owner / Admin bypass – MAX ROLE ACCESS ──────────────────────
+    if (decoded.isPlatformOwner || decoded.role === 'admin') {
       req.isPlatformOwner = true;
+      req.isAdmin = true;
+      const validUserId = (decoded.id && mongoose.Types.ObjectId.isValid(decoded.id))
+        ? new mongoose.Types.ObjectId(decoded.id)
+        : new mongoose.Types.ObjectId('ffffffffffffffffffffffff');
+
       req.user = {
-        _id: new mongoose.Types.ObjectId('ffffffffffffffffffffffff'),
-        id: 'ffffffffffffffffffffffff',
-        name: process.env.PLATFORM_OWNER_NAME || 'Platform Owner',
-        mobileNumber: process.env.PLATFORM_OWNER_MOBILE,
-        email: process.env.PLATFORM_OWNER_EMAIL,
-        role: 'platform_owner'
+        _id: validUserId,
+        id: validUserId.toString(),
+        name: decoded.name || process.env.PLATFORM_OWNER_NAME || 'Admin',
+        mobileNumber: decoded.mobileNumber || process.env.PLATFORM_OWNER_MOBILE,
+        email: decoded.email || process.env.PLATFORM_OWNER_EMAIL,
+        role: 'admin'
       };
-      // Use system licence ObjectId for platform owner
-      req.licenceId = new mongoose.Types.ObjectId('000000000000000000000000');
+
+      const validLicenceId = (decoded.licenceId && mongoose.Types.ObjectId.isValid(decoded.licenceId))
+        ? new mongoose.Types.ObjectId(decoded.licenceId)
+        : new mongoose.Types.ObjectId('000000000000000000000000');
+
+      req.licenceId = validLicenceId;
       return next();
     }
 
-    // ── Regular user – CHECK LICENCE ───────────────────────────────────────
+    // ── Regular user – CHECK LICENCE & ROLE ─────────────────────────────────
     const user = await User.findById(decoded.id).select('-password -otp -otpExpiry');
     if (!user) {
       return res.status(401).json({ error: 'User not found' });
     }
     req.user = user;
 
-    // ── Licence validation for regular users only ──────────────────────────
+    // ── Admin user bypass (Maximum Role) ──────────────────────────────────
+    if (user.role === 'admin') {
+      req.isPlatformOwner = true;
+      req.isAdmin = true;
+      if (user.licenceId) {
+        const licence = await Licence.findById(user.licenceId);
+        if (licence) {
+          req.licence = licence;
+          req.licenceId = licence._id;
+        } else {
+          req.licenceId = user.licenceId;
+        }
+      } else {
+        req.licenceId = new mongoose.Types.ObjectId('000000000000000000000000');
+      }
+      return next();
+    }
+
+    // ── Licence validation for non-admin users ──────────────────────────
     if (user.licenceId) {
       const licence = await Licence.findById(user.licenceId);
       if (!licence) {
@@ -70,11 +97,11 @@ const protect = async (req, res, next) => {
 };
 
 /**
- * Restrict to platform owner only
+ * Restrict to Admin / System Owner only (Admin is maximum role)
  */
 const platformOwnerOnly = (req, res, next) => {
-  if (!req.isPlatformOwner) {
-    return res.status(403).json({ error: 'Platform owner access only' });
+  if (!req.isPlatformOwner && req.user?.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin access required' });
   }
   next();
 };
@@ -83,8 +110,10 @@ const platformOwnerOnly = (req, res, next) => {
  * Require a valid licenceId (run after protect)
  */
 const requireLicence = (req, res, next) => {
-  // Platform owner already has a system licenceId assigned in 'protect'
-  if (req.isPlatformOwner) return next();
+  if (req.isPlatformOwner || req.isAdmin || req.user?.role === 'admin') {
+    if (!req.licenceId) req.licenceId = req.user?.licenceId || new mongoose.Types.ObjectId('000000000000000000000000');
+    return next();
+  }
 
   if (!req.licenceId && !req.user?.licenceId) {
     return res.status(403).json({
@@ -97,4 +126,4 @@ const requireLicence = (req, res, next) => {
   next();
 };
 
-module.exports = { protect, platformOwnerOnly, requireLicence };
+module.exports = { protect, platformOwnerOnly, adminOnly: platformOwnerOnly, requireLicence };

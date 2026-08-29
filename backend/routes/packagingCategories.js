@@ -7,28 +7,11 @@ const { protect, requireLicence } = require('../middleware/auth');
 // System licence ObjectId for platform owner
 const SYSTEM_LICENCE_ID = new mongoose.Types.ObjectId('000000000000000000000000');
 
-// Helper to ensure base "Piece" exists
-const seedBaseCategory = async (licenceId) => {
-  const count = await PackagingCategory.countDocuments({ licenceId });
-  if (count === 0) {
-    await PackagingCategory.create({
-      licenceId,
-      id: 'piece',
-      name: 'Piece',
-      description: 'Individual piece (Base)',
-      level: 1,
-      conversionFactor: 1,
-      isBase: true
-    });
-  }
-};
-
 router.get('/', protect, requireLicence, async (req, res) => {
   try {
     if (!req.licenceId) return res.status(400).json({ error: 'Licence ID is required' });
     const searchId = req.isPlatformOwner ? SYSTEM_LICENCE_ID : req.licenceId;
 
-    await seedBaseCategory(searchId);
     const categories = await PackagingCategory.find({ licenceId: searchId }).sort({ level: 1 });
 
     res.json({ success: true, categories });

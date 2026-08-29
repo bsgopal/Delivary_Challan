@@ -35,6 +35,6 @@ const billingSchema = new mongoose.Schema({
   notes: { type: String, default: '' },
   paymentStatus: { type: String, enum: ['pending', 'paid', 'partial'], default: 'pending' },
   paymentHistory: [paymentHistorySchema]
-}, { timestamps: true });
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 module.exports = mongoose.model('Billing', billingSchema);

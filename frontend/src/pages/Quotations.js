@@ -13,6 +13,7 @@ import AddIcon from '@mui/icons-material/Add';
 import SearchIcon from '@mui/icons-material/Search';
 import ReceiptIcon from '@mui/icons-material/Receipt';
 import api from '../utils/api';
+import { getCategoryDisplayName } from '../utils/categoryHelper';
 
 function Quotations({ user }) {
   const [quotations, setQuotations] = useState([]);
@@ -260,7 +261,7 @@ function Quotations({ user }) {
                     {foundChallan.items.map((item) => (
                       <TableRow key={item.id}>
                         <TableCell>{item.productName}</TableCell>
-                        <TableCell>{item.category || '—'}</TableCell>
+                        <TableCell>{getCategoryDisplayName(item.category) || '—'}</TableCell>
                         <TableCell align="right">{item.quantity}</TableCell>
                         <TableCell sx={{ textTransform: 'capitalize' }}>{item.packagingType || '—'}</TableCell>
                         <TableCell align="right">₹{item.rate}</TableCell>

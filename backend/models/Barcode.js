@@ -16,6 +16,6 @@ const barcodeSchema = new mongoose.Schema({
   receivedCount: { type: Number, default: 0 },
   status: { type: String, enum: ['pending', 'partially_received', 'received'], default: 'pending' },
   category: { type: String, default: '' }
-}, { timestamps: true });
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 module.exports = mongoose.model('Barcode', barcodeSchema);

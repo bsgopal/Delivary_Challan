@@ -39,6 +39,13 @@ const settingsSchema = new mongoose.Schema({
     path: { type: String, default: '' },
     frequency: { type: String, enum: ['1h', 'daily', 'weekly'], default: 'daily' },
     lastBackup: { type: Date }
+  },
+  stockConfig: {
+    skuPrefix:    { type: String, default: 'RG' },
+    skuMode:      { type: String, enum: ['piece', 'bulk'], default: 'piece' },
+    bulkSize:     { type: Number, default: 12 },
+    skuPadLength: { type: Number, default: 4 },
+    skuNextNumber:{ type: Number, default: 1 }
   }
 }, { timestamps: true });
 

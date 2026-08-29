@@ -15,6 +15,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import InventoryIcon from '@mui/icons-material/Inventory';
 import { useSnackbar } from '../context/SnackbarContext';
 import api from '../utils/api';
+import { getCategoryDisplayName } from '../utils/categoryHelper';
 
 function Products() {
   const [products, setProducts] = useState([]);
@@ -133,8 +134,7 @@ function Products() {
   };
 
   const getCategoryName = (catId) => {
-    const cat = categories.find(c => c.id === catId);
-    return cat ? cat.name : catId || '—';
+    return getCategoryDisplayName(catId, categories) || '—';
   };
 
   if (loading) {
@@ -146,48 +146,44 @@ function Products() {
   }
 
   return (
-    <Box sx={{ pb: 4 }}>
+    <Box sx={{ pb: 2 }}>
       {/* Header */}
-      <Box sx={{ mb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+      <Box sx={{ mb: 1.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Box>
-          <Typography variant="h4" sx={{ fontWeight: 700, color: '#1a1a1a', mb: 0.5 }}>
+          <Typography variant="h5" sx={{ fontWeight: 800, color: '#0f1111' }}>
             Products
           </Typography>
-          <Typography variant="body2" sx={{ color: '#666' }}>
-            Manage your garment products — these appear as a dropdown when creating challans
+          <Typography variant="caption" sx={{ color: '#565959' }}>
+            Manage garment products — these appear as a dropdown when creating challans
           </Typography>
         </Box>
         <Button
           variant="contained"
+          color="secondary"
           startIcon={<AddIcon />}
           onClick={() => handleOpenDialog()}
-          sx={{
-            background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)',
-            textTransform: 'none',
-            fontWeight: 600,
-            borderRadius: '8px',
-          }}
+          sx={{ fontWeight: 700 }}
         >
           Add Product
         </Button>
       </Box>
 
-
       {/* Search */}
-      <Card sx={{ border: '1px solid #e0e0e0', mb: 3, p: 2 }}>
+      <Card sx={{ border: '1px solid #d5d9d9', mb: 1.5, p: 1.5 }}>
         <TextField
           fullWidth
+          size="small"
           placeholder="Search products by name or description..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <SearchIcon sx={{ color: '#999' }} />
+                <SearchIcon fontSize="small" sx={{ color: '#565959' }} />
               </InputAdornment>
             ),
           }}
-          sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px', backgroundColor: '#f8f9fa' } }}
+          sx={{ '& .MuiOutlinedInput-root': { height: '32px' } }}
         />
       </Card>
 
@@ -337,7 +333,7 @@ function Products() {
                 >
                   <MenuItem value="">— None —</MenuItem>
                   {categories.map(cat => (
-                    <MenuItem key={cat.id} value={cat.id}>{cat.name}</MenuItem>
+                    <MenuItem key={cat.id || cat._id} value={cat.name || cat.id}>{cat.name}</MenuItem>
                   ))}
                 </Select>
               </FormControl>

@@ -7,7 +7,7 @@ const quotationItemSchema = new mongoose.Schema({
   packagingType: String,
   rate: Number,
   amount: Number
-});
+}, { toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 const quotationSchema = new mongoose.Schema({
   licenceId: { type: mongoose.Schema.Types.ObjectId, ref: 'Licence', required: true },
@@ -21,6 +21,6 @@ const quotationSchema = new mongoose.Schema({
   totalAmount: { type: Number, default: 0 },
   notes: { type: String, default: '' },
   status: { type: String, enum: ['pending', 'billed', 'cancelled'], default: 'pending' }
-}, { timestamps: true });
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 module.exports = mongoose.model('Quotation', quotationSchema);

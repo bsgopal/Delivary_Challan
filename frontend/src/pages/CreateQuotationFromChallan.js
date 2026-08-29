@@ -71,7 +71,8 @@ function CreateQuotationFromChallan({ user, onLogout }) {
 
     setCreating(true);
     try {
-      const response = await api.post(`/quotations/from-challan/${selectedChallan.id}`, {
+      const challanId = selectedChallan._id || selectedChallan.id;
+      const response = await api.post(`/quotations/from-challan/${challanId}`, {
         notes: quotationNotes
       });
 

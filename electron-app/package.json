@@ -32,14 +32,15 @@
         "to": "backend",
         "filter": [
           "**/*",
-          "!node_modules/**",
           "!data/**",
-          "!.env"
+          "!.env",
+          "!node_modules/**/*.map",
+          "!node_modules/**/*.md",
+          "!node_modules/**/*.ts",
+          "!node_modules/**/test/**",
+          "!node_modules/**/tests/**",
+          "!node_modules/**/docs/**"
         ]
-      },
-      {
-        "from": "../backend/node_modules",
-        "to": "backend/node_modules"
       },
       {
         "from": "../frontend/build",
@@ -50,7 +51,9 @@
         "to": "backend/.env"
       }
     ],
+    "icon": "build/icon.ico",
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -73,6 +76,9 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Delivery Challan ERP",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
       "deleteAppDataOnUninstall": false,
       "include": null
     },

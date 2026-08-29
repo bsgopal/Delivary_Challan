@@ -8,6 +8,7 @@ import PrintIcon from '@mui/icons-material/Print';
 import DownloadIcon from '@mui/icons-material/Download';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import api from '../utils/api';
+import { getCategoryDisplayName } from '../utils/categoryHelper';
 
 // ── date / currency helpers ───────────────────────────────────────────────────
 const fmt = (d) => {
@@ -19,12 +20,12 @@ const cur = (n) =>
   '₹' + parseFloat(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // ── build the full HTML document string ─────────────────────────────────────
-function buildDocHTML(challan, company) {
+function buildDocHTML(challan, company, categories = []) {
   const rows = challan.items.map((item, i) => `
     <tr style="background:${i % 2 === 0 ? '#fff' : '#fafafa'}">
       <td>${i + 1}</td>
       <td style="font-weight:600">${item.productName || ''}</td>
-      <td style="text-transform:capitalize">${item.category || '—'}</td>
+      <td style="text-transform:capitalize">${getCategoryDisplayName(item.category, categories) || '—'}</td>
       <td style="text-align:right">${item.quantity}</td>
       <td style="text-transform:capitalize">${item.packagingType || '—'}</td>
       <td style="text-align:right">${cur(item.rate)}</td>
@@ -147,6 +148,7 @@ function buildDocHTML(challan, company) {
 function ChallanPrintPreview() {
   const { challanId } = useParams();
   const [challan,  setChallan]  = useState(null);
+  const [categories, setCategories] = useState([]);
   const [company,  setCompany]  = useState({ name: 'Renic Garments', tagline: 'Garment Distribution System' });
   const [loading,  setLoading]  = useState(true);
   const navigate = useNavigate();
@@ -155,9 +157,11 @@ function ChallanPrintPreview() {
     Promise.all([
       api.get(`/challans/detail/${challanId}`),
       api.get('/settings'),
-    ]).then(([cRes, sRes]) => {
+      api.get('/packaging-categories').catch(() => ({ data: { categories: [] } })),
+    ]).then(([cRes, sRes, catRes]) => {
       setChallan(cRes.data.challan);
       if (sRes.data.settings?.companyInfo) setCompany(sRes.data.settings.companyInfo);
+      if (catRes.data?.categories) setCategories(catRes.data.categories);
     }).catch(console.error)
       .finally(() => setLoading(false));
   }, [challanId]);
@@ -184,7 +188,7 @@ function ChallanPrintPreview() {
       iframe.style.cssText = 'display:none;position:fixed;top:0;left:0;width:0;height:0;border:none;';
       document.body.appendChild(iframe);
     }
-    iframe.srcdoc = buildDocHTML(challan, company);
+    iframe.srcdoc = buildDocHTML(challan, company, categories);
 
     iframe.onload = () => {
       window.print();
@@ -200,7 +204,7 @@ function ChallanPrintPreview() {
 
   // ── Download PDF: open new window → auto-print → browser saves as PDF ────
   const handleDownloadPDF = () => {
-    const html = buildDocHTML(challan, company);
+    const html = buildDocHTML(challan, company, categories);
     const win = window.open('', '_blank', 'width=850,height=1100');
     win.document.open();
     win.document.write(html);

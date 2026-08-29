@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Container, TextField, Button, Box, Typography, Alert,
-  CircularProgress, Card, Tabs, Tab, Stepper, Step,
-  StepLabel, InputAdornment, IconButton
+  CircularProgress, Card, Tabs, Tab,
+  InputAdornment, IconButton
 } from '@mui/material';
 import LockIcon from '@mui/icons-material/Lock';
 import PhoneIcon from '@mui/icons-material/Phone';
@@ -36,16 +36,6 @@ function Login({ setUser }) {
   const [fpMessage, setFpMessage] = useState('');
   const [fpError, setFpError] = useState('');
   const [fpLoading, setFpLoading] = useState(false);
-
-  // Licence activation state
-  const [licToken, setLicToken] = useState('');
-  const [licOtp, setLicOtp] = useState('');
-  const [licStep, setLicStep] = useState(0); // 0=paste token, 1=enter OTP
-  const [licMessage, setLicMessage] = useState('');
-  const [licError, setLicError] = useState('');
-  const [licLoading, setLicLoading] = useState(false);
-  const [licIsRenewal, setLicIsRenewal] = useState(false);
-  const [licCompanyName, setLicCompanyName] = useState('');
 
   // Check for licence-expired flag from api interceptor
   const [licExpiredAlert, setLicExpiredAlert] = useState(false);
@@ -111,39 +101,6 @@ function Login({ setUser }) {
     }
   };
 
-  // ── Licence activation ─────────────────────────────────────────────────────
-  const handleLicRequestOtp = async (e) => {
-    e.preventDefault();
-    setLicError('');
-    setLicLoading(true);
-    try {
-      const res = await api.post('/licence/activate/request-otp', { licenceToken: licToken.trim() });
-      setLicMessage(res.data.message);
-      setLicIsRenewal(res.data.isRenewal);
-      setLicCompanyName(res.data.companyName || '');
-      setLicStep(1);
-    } catch (err) {
-      setLicError(err.response?.data?.error || 'Invalid licence token');
-    } finally {
-      setLicLoading(false);
-    }
-  };
-
-  const handleLicActivate = async (e) => {
-    e.preventDefault();
-    setLicError('');
-    setLicLoading(true);
-    try {
-      const res = await api.post('/licence/activate', { licenceToken: licToken.trim(), otp: licOtp });
-      setLicMessage(res.data.message + (res.data.expiryDate ? ` – Valid until ${new Date(res.data.expiryDate).toLocaleDateString('en-IN')}` : ''));
-      setLicStep(2);
-    } catch (err) {
-      setLicError(err.response?.data?.error || 'Activation failed');
-    } finally {
-      setLicLoading(false);
-    }
-  };
-
   return (
     <Box sx={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', py: 4 }}>
       <Container maxWidth="sm">
@@ -151,9 +108,14 @@ function Login({ setUser }) {
 
           {/* Header */}
           <Box sx={{ background: 'linear-gradient(135deg, #1565c0 0%, #0d47a1 100%)', color: 'white', p: 4, textAlign: 'center' }}>
-            <Box sx={{ fontSize: '3rem', mb: 1 }}>📦</Box>
+            <Box
+              component="img"
+              src={process.env.PUBLIC_URL + '/icon.png'}
+              alt="RENIC TECH Logo"
+              sx={{ height: 64, objectFit: 'contain', mb: 1, backgroundColor: '#ffffff', p: 1, borderRadius: '12px' }}
+            />
             <Typography variant="h4" sx={{ fontWeight: 700, mb: 0.5 }}>Delivery Challan ERP</Typography>
-            <Typography variant="body2" sx={{ opacity: 0.9 }}>Garment Distribution Platform</Typography>
+            <Typography variant="body2" sx={{ opacity: 0.9 }}>Garment Distribution Platform by RENIC TECH</Typography>
           </Box>
 
           <Box sx={{ p: 3 }}>
@@ -244,58 +206,22 @@ function Login({ setUser }) {
 
             {/* ── Activate Licence Tab ── */}
             <TabPanel value={tab} index={2}>
-              {licMessage && <Alert severity={licStep === 2 ? 'success' : 'info'} sx={{ mb: 2 }}>{licMessage}</Alert>}
-              {licError && <Alert severity="error" sx={{ mb: 2 }}>{licError}</Alert>}
-
-              <Stepper activeStep={licStep} sx={{ mb: 3 }}>
-                <Step><StepLabel>Paste Licence</StepLabel></Step>
-                <Step><StepLabel>Verify OTP</StepLabel></Step>
-                <Step><StepLabel>Activated</StepLabel></Step>
-              </Stepper>
-
-              {licStep === 0 && (
-                <form onSubmit={handleLicRequestOtp}>
-                  <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
-                    Paste the licence token provided by your platform administrator to renew an existing licence.
-                    If you received login credentials, go to the <strong>Login</strong> tab directly.
-                  </Typography>
-                  <TextField
-                    fullWidth multiline rows={4} label="Licence Token"
-                    value={licToken} onChange={e => setLicToken(e.target.value)}
-                    required disabled={licLoading}
-                    placeholder="Paste your licence token here..."
-                    sx={{ mb: 2, fontFamily: 'monospace', fontSize: '12px' }}
-                  />
-                  <Button fullWidth variant="contained" type="submit" disabled={licLoading || !licToken.trim()}
-                    startIcon={<VpnKeyIcon />} sx={{ textTransform: 'none' }}>
-                    {licLoading ? <CircularProgress size={20} /> : 'Verify Licence'}
-                  </Button>
-                </form>
-              )}
-
-              {licStep === 1 && (
-                <form onSubmit={handleLicActivate}>
-                  {licCompanyName && <Typography variant="subtitle1" sx={{ mb: 1, fontWeight: 600 }}>Company: {licCompanyName}</Typography>}
-                  <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
-                    An OTP has been sent to the registered email. Enter it to {licIsRenewal ? 'renew' : 'activate'} the licence.
-                  </Typography>
-                  <TextField fullWidth label="OTP" value={licOtp} onChange={e => setLicOtp(e.target.value)} required disabled={licLoading} sx={{ mb: 2 }} />
-                  <Button fullWidth variant="contained" type="submit" disabled={licLoading || !licOtp}
-                    sx={{ textTransform: 'none', mb: 1 }}>
-                    {licLoading ? <CircularProgress size={20} /> : (licIsRenewal ? 'Renew Licence' : 'Activate Licence')}
-                  </Button>
-                  <Button fullWidth variant="text" onClick={() => { setLicStep(0); setLicOtp(''); }} disabled={licLoading} sx={{ textTransform: 'none' }}>Back</Button>
-                </form>
-              )}
-
-              {licStep === 2 && (
-                <Box sx={{ textAlign: 'center' }}>
-                  <Typography variant="body1" sx={{ mb: 2 }}>✅ {licMessage}</Typography>
-                  <Button variant="contained" onClick={() => { setTab(0); setLicStep(0); setLicToken(''); setLicOtp(''); setLicMessage(''); }} sx={{ textTransform: 'none' }}>
-                    Go to Login
-                  </Button>
+              <Box sx={{ textAlign: 'center', py: 2 }}>
+                <Box display="flex" justifyContent="center" mb={2}>
+                  <Box display="flex" alignItems="center" justifyContent="center" width={60} height={60} borderRadius="50%" bgcolor="primary.light" color="primary.main">
+                    <VpnKeyIcon sx={{ fontSize: 32 }} />
+                  </Box>
                 </Box>
-              )}
+                <Typography variant="h6" fontWeight={700} sx={{ mb: 1 }}>
+                  Activate Your License
+                </Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                  Use the dedicated activation page to enter your license key and activate your account.
+                </Typography>
+                <Button variant="contained" size="large" onClick={() => window.location.href = '/activate-license'} sx={{ textTransform: 'none' }}>
+                  Go to Activation Page
+                </Button>
+              </Box>
             </TabPanel>
           </Box>
 

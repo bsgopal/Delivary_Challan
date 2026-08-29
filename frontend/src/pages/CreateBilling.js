@@ -14,6 +14,7 @@ import ReceiptIcon from '@mui/icons-material/Receipt';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import { useSnackbar } from '../context/SnackbarContext';
 import api from '../utils/api';
+import { getCategoryDisplayName } from '../utils/categoryHelper';
 
 function CreateBilling() {
   const navigate = useNavigate();
@@ -105,7 +106,7 @@ function CreateBilling() {
   const handleQuotationDropdown = (id) => {
     setQuotationSearchErr('');
     setQuotationSearchTerm('');
-    setSelectedQuotation(allQuotations.find(q => q.id === id) || null);
+    setSelectedQuotation(allQuotations.find(q => (q._id || q.id) === id) || null);
   };
 
   const handleQuotationSearch = async () => {
@@ -163,7 +164,7 @@ function CreateBilling() {
           return;
         }
         const res = await api.post('/billings', {
-          quotationId:   selectedQuotation.id,
+          quotationId:   selectedQuotation._id || selectedQuotation.id,
           gst:           parseFloat(gst)      || 0,
           discount:      parseFloat(discount) || 0,
           paymentStatus,
@@ -254,24 +255,27 @@ function CreateBilling() {
                     <FormControl fullWidth sx={{ mb: 1.5 }} disabled={loadingQuotations}>
                       <InputLabel>Select Quotation from List</InputLabel>
                       <Select
-                        value={selectedQuotation?.id || ''}
+                        value={(selectedQuotation?._id || selectedQuotation?.id) || ''}
                         onChange={(e) => handleQuotationDropdown(e.target.value)}
                         label="Select Quotation from List"
                         sx={{ borderRadius: '8px' }}
                       >
                         <MenuItem value="">— Select a Quotation —</MenuItem>
-                        {allQuotations.map((q) => (
-                          <MenuItem key={q.id} value={q.id}>
-                            <Box>
-                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                                {q.quotationNumber} — {q.vendorName}
-                              </Typography>
-                              <Typography variant="caption" sx={{ color: '#999' }}>
-                                Challan: {q.challanNumber} · ₹{q.totalAmount?.toFixed(2)}
-                              </Typography>
-                            </Box>
-                          </MenuItem>
-                        ))}
+                        {allQuotations.map((q) => {
+                          const qId = q._id || q.id;
+                          return (
+                            <MenuItem key={qId} value={qId}>
+                              <Box>
+                                <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                  {q.quotationNumber} — {q.vendorName}
+                                </Typography>
+                                <Typography variant="caption" sx={{ color: '#999' }}>
+                                  Challan: {q.challanNumber} · ₹{q.totalAmount?.toFixed(2)}
+                                </Typography>
+                              </Box>
+                            </MenuItem>
+                          );
+                        })}
                       </Select>
                       {loadingQuotations && (
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
@@ -483,7 +487,7 @@ function CreateBilling() {
                     {sourceItems.map((item, i) => (
                       <TableRow key={i}>
                         <TableCell sx={{ fontWeight: 600 }}>{item.productName}</TableCell>
-                        <TableCell>{item.category || '—'}</TableCell>
+                        <TableCell>{getCategoryDisplayName(item.category) || '—'}</TableCell>
                         <TableCell align="right">{item.quantity}</TableCell>
                         <TableCell sx={{ textTransform: 'capitalize' }}>{item.packagingType || '—'}</TableCell>
                         <TableCell align="right">₹{parseFloat(item.rate || 0).toFixed(2)}</TableCell>

@@ -7,6 +7,6 @@ const vendorSchema = new mongoose.Schema({
   gstNumber: { type: String, default: '' },
   address: { type: String, default: '' },
   email: { type: String, default: '' }
-}, { timestamps: true });
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 module.exports = mongoose.model('Vendor', vendorSchema);

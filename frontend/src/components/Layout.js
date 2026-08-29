@@ -1,7 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Box, AppBar, Toolbar, Typography, IconButton, Menu, MenuItem, Avatar, Divider, useMediaQuery, useTheme, Breadcrumbs, Link, Drawer, List, ListItem, ListItemIcon, ListItemText } from '@mui/material';
+import {
+  Box, AppBar, Toolbar, Typography, IconButton, Menu, MenuItem,
+  Avatar, Divider, useMediaQuery, useTheme, Breadcrumbs, Link,
+  Drawer, List, ListItem, ListItemIcon, ListItemText, Tooltip
+} from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import LogoutIcon from '@mui/icons-material/Logout';
 import SettingsIcon from '@mui/icons-material/Settings';
@@ -19,8 +25,6 @@ import MobileBottomNav from './MobileBottomNav';
 import MobileFAB from './MobileFAB';
 import api from '../utils/api';
 
-const DRAWER_WIDTH = 260;
-
 function Layout({ children, user, onLogout, isPlatformOwner }) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
@@ -28,6 +32,9 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
   const location = useLocation();
   const [anchorEl, setAnchorEl] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    return localStorage.getItem('sidebarCollapsed') === 'true';
+  });
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [companyName, setCompanyName] = useState(localStorage.getItem('companyName') || 'Renic Garments ERP');
 
@@ -50,7 +57,14 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
-  // Define page titles and navigation structure
+  const toggleSidebarCollapse = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      localStorage.setItem('sidebarCollapsed', String(next));
+      return next;
+    });
+  };
+
   const pageInfo = {
     '/': { title: 'Dashboard', showBack: false },
     '/create-challan': { title: 'Create Challan', showBack: true, parent: '/challans' },
@@ -74,197 +88,145 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
   };
   const currentPage = getPageInfo();
 
-  // More menu items for mobile
   const moreMenuItems = [
     { label: 'Create Challan', icon: AddIcon, path: '/create-challan' },
     { label: 'Return Tracking', icon: AssignmentIcon, path: '/challan-returns' },
     { label: 'Products', icon: InventoryIcon, path: '/products' },
     { label: 'Categories', icon: QrCode2Icon, path: '/packaging-categories' },
-    { label: 'Quotations', icon: AssignmentIcon, path: '/quotations' },
     { label: 'Reports', icon: AnalyticsIcon, path: '/reports' },
     { label: 'Settings', icon: SettingsIcon, path: '/settings' },
-    ...(isPlatformOwner ? [{ label: 'Licence Management', icon: VpnKeyIcon, path: '/licence-management' }] : []),
   ];
 
-  // Generate breadcrumbs
-  const generateBreadcrumbs = () => {
-    const pathSegments = location.pathname.split('/').filter(Boolean);
-    const breadcrumbs = [{ label: 'Home', path: '/' }];
-    
-    let currentPath = '';
-    pathSegments.forEach(segment => {
-      currentPath += `/${segment}`;
-      const info = pageInfo[currentPath];
-      if (info) {
-        breadcrumbs.push({ label: info.title, path: currentPath });
-      }
-    });
-    
-    return breadcrumbs;
-  };
+  if (isPlatformOwner) {
+    moreMenuItems.push({ label: 'Licence Management', icon: VpnKeyIcon, path: '/licence-management' });
+  }
 
-  const handleMenuOpen = (event) => {
-    setAnchorEl(event.currentTarget);
-  };
-
-  const handleMenuClose = () => {
-    setAnchorEl(null);
-  };
-
-  const handleLogout = () => {
-    handleMenuClose();
-    onLogout();
-  };
-
-  const handleSidebarToggle = () => {
-    setSidebarOpen(!sidebarOpen);
-  };
-
+  const handleMenuOpen = (event) => setAnchorEl(event.currentTarget);
+  const handleMenuClose = () => setAnchorEl(null);
+  const handleLogout = () => { handleMenuClose(); onLogout(); };
+  const handleSidebarToggle = () => setSidebarOpen(!sidebarOpen);
   const handleBackNavigation = () => {
-    if (currentPage.parent) {
-      navigate(currentPage.parent);
-    } else {
-      navigate(-1); // Go back in history
+    if (currentPage.parent === -1) navigate(-1);
+    else if (currentPage.parent) navigate(currentPage.parent);
+    else navigate('/');
+  };
+
+  const generateBreadcrumbs = () => {
+    const crumbs = [{ label: 'Home', path: '/' }];
+    if (location.pathname === '/') return crumbs;
+    if (currentPage.parent && currentPage.parent !== -1) {
+      const parentInfo = pageInfo[currentPage.parent];
+      if (parentInfo) crumbs.push({ label: parentInfo.title, path: currentPage.parent });
     }
+    crumbs.push({ label: currentPage.title, path: location.pathname });
+    return crumbs;
   };
 
-  const handleMoreMenuOpen = () => {
-    setMoreMenuOpen(true);
-  };
+  const handleMoreMenuOpen = () => setMoreMenuOpen(true);
+  const handleMoreMenuClose = () => setMoreMenuOpen(false);
+  const handleMoreMenuItemClick = (path) => { navigate(path); setMoreMenuOpen(false); };
 
-  const handleMoreMenuClose = () => {
-    setMoreMenuOpen(false);
-  };
-
-  const handleMoreMenuItemClick = (path) => {
-    navigate(path);
-    setMoreMenuOpen(false);
-  };
+  const currentDrawerWidth = sidebarCollapsed ? 60 : 220;
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', backgroundColor: '#f8f9fa' }}>
-      {/* Top Navigation Bar */}
+    <Box sx={{ display: 'flex', minHeight: '100vh', backgroundColor: '#eaedd9' }}>
+      {/* Dark Amazon Navy Navigation Shellbar */}
       <AppBar
         position="fixed"
         sx={{
           zIndex: (theme) => theme.zIndex.drawer + 1,
-          backgroundColor: '#ffffff',
-          color: '#1a1a1a',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
-          borderBottom: '1px solid #e0e0e0',
+          backgroundColor: '#131921',
+          color: '#ffffff',
+          boxShadow: '0 2px 4px rgba(0,0,0,0.25)',
+          borderBottom: '2px solid #febd69',
         }}
       >
-        <Toolbar sx={{ display: 'flex', justifyContent: 'space-between', px: 2, minHeight: { xs: 56, sm: 64 } }}>
+        <Toolbar sx={{ display: 'flex', justifyContent: 'space-between', px: 2, minHeight: '48px !important' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: 1 }}>
             {isMobile ? (
-              // Mobile: Show back button or menu button
               currentPage.showBack ? (
-                <IconButton
-                  color="inherit"
-                  onClick={handleBackNavigation}
-                  sx={{ color: '#1a1a1a', mr: 1 }}
-                >
-                  <ArrowBackIcon />
+                <IconButton color="inherit" onClick={handleBackNavigation} size="small" sx={{ color: '#ffffff' }}>
+                  <ArrowBackIcon fontSize="small" />
                 </IconButton>
               ) : (
-                <IconButton
-                  color="inherit"
-                  onClick={handleSidebarToggle}
-                  sx={{ color: '#1a1a1a', mr: 1 }}
-                >
-                  <MenuIcon />
+                <IconButton color="inherit" onClick={handleSidebarToggle} size="small" sx={{ color: '#ffffff' }}>
+                  <MenuIcon fontSize="small" />
                 </IconButton>
               )
-            ) : null}
-            
-            {isMobile ? (
-              // Mobile: Show current page title
-              <Typography
-                variant="h6"
-                sx={{
-                  fontWeight: 600,
-                  color: '#1a1a1a',
-                  fontSize: '1.1rem',
-                  flex: 1,
-                  textAlign: currentPage.showBack ? 'left' : 'center',
-                }}
-              >
-                {currentPage.title}
-              </Typography>
             ) : (
-              // Desktop: Show app name
-              <Typography
-                variant="h6"
-                sx={{
-                  fontWeight: 700,
-                  color: '#1565c0',
-                  fontSize: '1.3rem',
-                  letterSpacing: '-0.5px',
-                }}
-              >
-                📦 {companyName || 'Renic Garments ERP'}
-              </Typography>
+              // Desktop: Collapse / Expand Menu Button
+              <Tooltip title={sidebarCollapsed ? "Expand Menu" : "Collapse Menu"}>
+                <IconButton
+                  onClick={toggleSidebarCollapse}
+                  size="small"
+                  sx={{
+                    color: '#ffffff',
+                    backgroundColor: '#232f3e',
+                    border: '1px solid #37475a',
+                    borderRadius: '4px',
+                    mr: 1,
+                    '&:hover': { backgroundColor: '#37475a' }
+                  }}
+                >
+                  {sidebarCollapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
+                </IconButton>
+              </Tooltip>
+            )}
+            
+            {!isMobile && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <Box
+                  component="img"
+                  src={process.env.PUBLIC_URL + '/icon.png'}
+                  alt="Logo"
+                  sx={{ width: 24, height: 24, objectFit: 'contain', borderRadius: '3px', backgroundColor: '#ffffff', p: 0.2 }}
+                />
+                <Typography
+                  variant="h6"
+                  sx={{
+                    fontWeight: 800,
+                    color: '#ffffff',
+                    fontSize: '1.05rem',
+                    letterSpacing: '-0.2px',
+                  }}
+                >
+                  {companyName || 'Renic Garments ERP'}
+                </Typography>
+                <Box sx={{ backgroundColor: '#febd69', px: 0.8, py: 0.1, borderRadius: '3px', fontSize: '0.65rem', fontWeight: 800, color: '#111111', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  RENIC ENTERPRISE ERP
+                </Box>
+              </Box>
             )}
           </Box>
 
           {/* User Profile Menu */}
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <IconButton
-              onClick={handleMenuOpen}
-              sx={{
-                p: 0.5,
-                '&:hover': { backgroundColor: '#f0f0f0' },
-                borderRadius: '50%',
-              }}
-            >
-              <Avatar
-                sx={{
-                  width: 36,
-                  height: 36,
-                  backgroundColor: '#1565c0',
-                  fontSize: '0.9rem',
-                  fontWeight: 600,
-                }}
-              >
+            <IconButton onClick={handleMenuOpen} size="small" sx={{ p: 0.5 }}>
+              <Avatar sx={{ width: 28, height: 28, backgroundColor: '#febd69', color: '#111111', fontSize: '0.8rem', fontWeight: 800 }}>
                 {user?.name?.charAt(0).toUpperCase() || 'U'}
               </Avatar>
             </IconButton>
           </Box>
 
-          {/* User Menu Dropdown */}
           <Menu
             anchorEl={anchorEl}
             open={Boolean(anchorEl)}
             onClose={handleMenuClose}
             anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
             transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-            PaperProps={{
-              sx: {
-                mt: 1,
-                boxShadow: '0 4px 12px rgba(0,0,0,0.12)',
-                borderRadius: '8px',
-                minWidth: '200px',
-              },
-            }}
+            PaperProps={{ sx: { minWidth: 180, mt: 1, boxShadow: '0 2px 10px rgba(0,0,0,0.15)', borderRadius: '4px' } }}
           >
-            <MenuItem disabled sx={{ py: 1.5 }}>
-              <Box>
-                <Typography variant="body2" sx={{ fontWeight: 600, color: '#1a1a1a' }}>
-                  {user?.name || 'User'}
-                </Typography>
-                <Typography variant="caption" sx={{ color: '#666' }}>
-                  {user?.mobile || 'Mobile'}
-                </Typography>
-              </Box>
+            <Box sx={{ px: 2, py: 1, backgroundColor: '#f3f3f3', borderBottom: '1px solid #d5d9d9' }}>
+              <Typography variant="body2" sx={{ fontWeight: 800, color: '#0f1111' }}>{user?.name || 'User'}</Typography>
+              <Typography variant="caption" sx={{ color: '#565959' }}>{user?.mobile || user?.email || ''}</Typography>
+            </Box>
+            <MenuItem onClick={() => { handleMenuClose(); navigate('/settings'); }} sx={{ gap: 1, py: 1 }}>
+              <SettingsIcon fontSize="small" sx={{ color: '#565959' }} />
+              <Typography variant="body2" sx={{ color: '#0f1111' }}>Settings</Typography>
             </MenuItem>
             <Divider sx={{ my: 0.5 }} />
-            <MenuItem onClick={handleMenuClose} sx={{ gap: 1.5 }}>
-              <SettingsIcon sx={{ fontSize: '1.2rem', color: '#666' }} />
-              <Typography variant="body2">Settings</Typography>
-            </MenuItem>
-            <Divider sx={{ my: 0.5 }} />
-            <MenuItem onClick={handleLogout} sx={{ gap: 1.5, color: '#d32f2f' }}>
-              <LogoutIcon sx={{ fontSize: '1.2rem' }} />
+            <MenuItem onClick={handleLogout} sx={{ gap: 1, py: 1, color: '#c40000' }}>
+              <LogoutIcon fontSize="small" />
               <Typography variant="body2">Logout</Typography>
             </MenuItem>
           </Menu>
@@ -272,29 +234,32 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
       </AppBar>
 
       {/* Sidebar */}
-      <Sidebar open={isMobile ? sidebarOpen : true} onClose={() => setSidebarOpen(false)} companyName={companyName} />
+      <Sidebar
+        open={isMobile ? sidebarOpen : true}
+        onClose={() => setSidebarOpen(false)}
+        collapsed={!isMobile && sidebarCollapsed}
+        companyName={companyName}
+      />
 
       {/* Main Content */}
       <Box
         sx={{
           flexGrow: 1,
-          width: isMobile ? '100%' : `calc(100% - ${DRAWER_WIDTH}px)`,
-          mt: 8,
+          width: isMobile ? '100%' : `calc(100% - ${currentDrawerWidth}px)`,
+          mt: '48px',
           display: 'flex',
           flexDirection: 'column',
-          minHeight: 'calc(100vh - 64px)',
+          minHeight: 'calc(100vh - 48px)',
+          transition: 'width 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
         }}
       >
         {/* Desktop Breadcrumbs */}
         {!isMobile && location.pathname !== '/' && (
-          <Box sx={{ px: { xs: 2, sm: 3, md: 4 }, py: 2, backgroundColor: '#ffffff', borderBottom: '1px solid #e0e0e0' }}>
-            <Breadcrumbs
-              separator={<NavigateNextIcon fontSize="small" />}
-              sx={{ fontSize: '0.875rem' }}
-            >
+          <Box sx={{ px: 2, py: 0.8, backgroundColor: '#ffffff', borderBottom: '1px solid #d5d9d9' }}>
+            <Breadcrumbs separator={<NavigateNextIcon fontSize="small" />} sx={{ fontSize: '0.8rem' }}>
               {generateBreadcrumbs().map((crumb, index, array) => (
                 index === array.length - 1 ? (
-                  <Typography key={crumb.path} color="text.primary" sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                  <Typography key={crumb.path} sx={{ fontWeight: 800, fontSize: '0.8rem', color: '#0f1111' }}>
                     {crumb.label}
                   </Typography>
                 ) : (
@@ -303,9 +268,9 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
                     underline="hover"
                     color="inherit"
                     onClick={() => navigate(crumb.path)}
-                    sx={{ cursor: 'pointer', fontSize: '0.875rem', '&:hover': { color: '#1565c0' } }}
+                    sx={{ cursor: 'pointer', fontSize: '0.8rem', color: '#007185', '&:hover': { color: '#004f5d' } }}
                   >
-                    {index === 0 ? <HomeIcon sx={{ fontSize: '1rem', mr: 0.5, verticalAlign: 'middle' }} /> : null}
+                    {index === 0 ? <HomeIcon sx={{ fontSize: '0.9rem', mr: 0.5, verticalAlign: 'middle' }} /> : null}
                     {crumb.label}
                   </Link>
                 )
@@ -318,9 +283,9 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
         <Box
           sx={{
             flex: 1,
-            p: { xs: 2, sm: 3, md: 4 },
-            backgroundColor: '#f8f9fa',
-            pb: isMobile ? 10 : { xs: 2, sm: 3, md: 4 }, // Extra bottom padding for mobile bottom nav
+            p: 2,
+            backgroundColor: '#eaedd9',
+            pb: isMobile ? 8 : 2,
           }}
         >
           {children}
@@ -335,18 +300,11 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
           anchor="bottom"
           open={moreMenuOpen}
           onClose={handleMoreMenuClose}
-          sx={{
-            display: { xs: 'block', md: 'none' },
-            '& .MuiDrawer-paper': {
-              borderTopLeftRadius: '16px',
-              borderTopRightRadius: '16px',
-              maxHeight: '70vh',
-            },
-          }}
+          sx={{ display: { xs: 'block', md: 'none' } }}
         >
           <Box sx={{ p: 2 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-              <Typography variant="h6" sx={{ fontWeight: 600, color: '#1a1a1a' }}>
+              <Typography variant="h6" sx={{ fontWeight: 800, color: '#0f1111' }}>
                 More Options
               </Typography>
               <IconButton onClick={handleMoreMenuClose} size="small">
@@ -361,22 +319,12 @@ function Layout({ children, user, onLogout, isPlatformOwner }) {
                     button
                     key={item.path}
                     onClick={() => handleMoreMenuItemClick(item.path)}
-                    sx={{
-                      borderRadius: '8px',
-                      mb: 0.5,
-                      '&:hover': { backgroundColor: '#f5f5f5' },
-                    }}
+                    sx={{ borderRadius: '4px', mb: 0.5 }}
                   >
-                    <ListItemIcon sx={{ minWidth: 40 }}>
-                      <Icon sx={{ color: '#1565c0' }} />
+                    <ListItemIcon sx={{ minWidth: 36 }}>
+                      <Icon sx={{ color: '#007185' }} />
                     </ListItemIcon>
-                    <ListItemText
-                      primary={item.label}
-                      primaryTypographyProps={{
-                        variant: 'body2',
-                        sx: { fontWeight: 500 },
-                      }}
-                    />
+                    <ListItemText primary={item.label} primaryTypographyProps={{ sx: { color: '#0f1111', fontWeight: 600 } }} />
                   </ListItem>
                 );
               })}

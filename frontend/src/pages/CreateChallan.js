@@ -14,12 +14,13 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import InventoryIcon from '@mui/icons-material/Inventory';
 import api from '../utils/api';
+import { getCategoryDisplayName } from '../utils/categoryHelper';
 
 function CreateChallan({ user }) {
   const companyName = localStorage.getItem('companyName') || 'Renic Garments ERP';
   const [challanNumber, setChallanNumber] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
-  const [returnDate, setReturnDate] = useState('');
+  // returnDate removed from UI as per requirement
   const [vendors, setVendors] = useState([]);
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [vendorAddress, setVendorAddress] = useState('');
@@ -91,18 +92,24 @@ function CreateChallan({ user }) {
   };
 
   const handleVendorChange = (event, value) => {
-    setSelectedVendor(value);
+    setSelectedVendor(value || null);
     setVendorAddress(value?.address || '');
   };
 
   // When a product is selected from dropdown, auto-fill fields
   const handleProductSelect = (event, product) => {
-    setSelectedProduct(product);
+    if (typeof product === 'string') {
+      setSelectedProduct(null);
+      setCurrentItem(prev => ({ ...prev, productName: product }));
+      return;
+    }
+    setSelectedProduct(product || null);
     if (product) {
+      const catName = getCategoryDisplayName(product.category, categories);
       setCurrentItem(prev => ({
         ...prev,
-        productName: product.productName,
-        category: product.category || '',
+        productName: product.productName || '',
+        category: catName || product.category || '',
         rate: product.defaultRate > 0 ? String(product.defaultRate) : prev.rate,
       }));
     } else {
@@ -132,17 +139,17 @@ function CreateChallan({ user }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!selectedVendor || items.length === 0 || !returnDate) {
-      showSnackbar('Please select a vendor, add at least one item, and set a return date', 'error');
+    if (!selectedVendor || items.length === 0) {
+      showSnackbar('Please select a vendor and add at least one item', 'error');
       return;
     }
 
     setLoading(true);
     try {
       const response = await api.post('/challans', {
-        userId: user.id,
-        returnDate,
-        vendorId: selectedVendor.id,
+        userId: user?._id || user?.id,
+        challanNumber: challanNumber,
+        vendorId: selectedVendor._id || selectedVendor.id,
         vendorName: selectedVendor.vendorName,
         vendorMobile: selectedVendor.mobile,
         gstNumber: selectedVendor.gstNumber,
@@ -163,67 +170,55 @@ function CreateChallan({ user }) {
   };
 
   const getCategoryName = (catId) => {
-    const cat = categories.find(c => c.id === catId);
-    return cat ? cat.name : catId || '';
+    return getCategoryDisplayName(catId, categories);
   };
 
   const totalAmount = items.reduce((sum, item) => sum + (parseFloat(item.quantity) * parseFloat(item.rate)), 0);
 
   return (
-    <Box sx={{ pb: 4 }}>
-      <Box sx={{ mb: 4 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, color: '#1a1a1a', mb: 0.5 }}>
+    <Box sx={{ pb: 2 }}>
+      {/* Header */}
+      <Box sx={{ mb: 1.5 }}>
+        <Typography variant="h5" sx={{ fontWeight: 800, color: '#0f1111' }}>
           Create Delivery Challan
         </Typography>
-        <Typography variant="body2" sx={{ color: '#666' }}>
-          {companyName} - Fill in the details below to create a new delivery challan
+        <Typography variant="caption" sx={{ color: '#565959' }}>
+          {companyName} • Fill in the details below to create a new delivery challan
         </Typography>
       </Box>
 
       <form onSubmit={handleSubmit}>
         {/* Challan Information */}
-        <Card sx={{ border: '1px solid #e0e0e0', mb: 3 }}>
-          <Box sx={{ p: 3 }}>
-            <Typography variant="h6" sx={{ fontWeight: 700, color: '#1a1a1a', mb: 2 }}>
+        <Card sx={{ border: '1px solid #d5d9d9', mb: 1.5 }}>
+          <Box sx={{ p: 1.5 }}>
+            <Typography variant="body1" sx={{ fontWeight: 800, color: '#0f1111', mb: 1 }}>
               Challan Information
             </Typography>
-            <Divider sx={{ mb: 2.5 }} />
-            <Grid container spacing={2.5}>
+            <Divider sx={{ mb: 1.5 }} />
+            <Grid container spacing={1.5}>
               <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Challan Number"
                   value={challanNumber}
                   InputProps={{ readOnly: true }}
                   disabled
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px', backgroundColor: '#f5f5f5' } }}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '4px', backgroundColor: '#f3f3f3' } }}
                   helperText="Auto-generated"
                 />
               </Grid>
               <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
+                  size="small"
                   label="Date"
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   InputLabelProps={{ shrink: true }}
                   disabled={loading}
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px' } }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  label="Return Date *"
-                  type="date"
-                  value={returnDate}
-                  onChange={(e) => setReturnDate(e.target.value)}
-                  InputLabelProps={{ shrink: true }}
-                  disabled={loading}
-                  required
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px' } }}
-                  helperText="Date by which items should be returned"
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '4px' } }}
                 />
               </Grid>
             </Grid>
@@ -231,29 +226,53 @@ function CreateChallan({ user }) {
         </Card>
 
         {/* Vendor Details */}
-        <Card sx={{ border: '1px solid #e0e0e0', mb: 3 }}>
-          <Box sx={{ p: 3 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, color: '#1a1a1a' }}>
+        <Card sx={{ border: '1px solid #d5d9d9', mb: 1.5 }}>
+          <Box sx={{ p: 1.5 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+              <Typography variant="body1" sx={{ fontWeight: 800, color: '#0f1111' }}>
                 Vendor Details
               </Typography>
-              <Button size="small" startIcon={<RefreshIcon />} onClick={fetchVendors} disabled={loadingVendors}>
-                Refresh
-              </Button>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                {selectedVendor && (
+                  <Button
+                    size="small"
+                    color="error"
+                    onClick={() => {
+                      setSelectedVendor(null);
+                      setVendorAddress('');
+                    }}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    Clear Vendor
+                  </Button>
+                )}
+                <Button size="small" startIcon={<RefreshIcon />} onClick={fetchVendors} disabled={loadingVendors} sx={{ color: '#007185' }}>
+                  Refresh
+                </Button>
+              </Box>
             </Box>
-            <Divider sx={{ mb: 2.5 }} />
-            <Grid container spacing={2.5}>
+            <Divider sx={{ mb: 1.5 }} />
+            <Grid container spacing={1.5}>
               <Grid item xs={12} sm={6}>
                 {loadingVendors ? (
                   <CircularProgress size={24} />
                 ) : (
                   <Autocomplete
                     options={vendors}
-                    getOptionLabel={(option) => `${option.vendorName} (${option.mobile})`}
-                    value={selectedVendor}
+                    getOptionLabel={(option) => {
+                      if (!option) return '';
+                      if (typeof option === 'string') return option;
+                      return `${option.vendorName || ''} (${option.mobile || ''})`;
+                    }}
+                    value={selectedVendor || null}
                     onChange={handleVendorChange}
+                    isOptionEqualToValue={(option, value) => {
+                      if (!option || !value) return false;
+                      return (option._id || option.id) === (value._id || value.id);
+                    }}
+                    clearOnEscape
                     renderInput={(params) => (
-                      <TextField {...params} label="Select Vendor *" placeholder="Search by name or mobile" required />
+                      <TextField {...params} label="Select Vendor *" placeholder="Search by name or mobile" size="small" required={!selectedVendor} />
                     )}
                     disabled={loading}
                     noOptionsText="No vendors found — add one in Vendors page"
@@ -324,16 +343,20 @@ function CreateChallan({ user }) {
               <Grid item xs={12} sm={6} md={3}>
                 <Autocomplete
                   options={products}
-                  getOptionLabel={(option) => option.productName}
-                  value={selectedProduct}
+                  getOptionLabel={(option) => typeof option === 'string' ? option : (option?.productName || '')}
+                  value={selectedProduct || null}
+                  inputValue={currentItem.productName || ''}
                   onChange={handleProductSelect}
+                  onInputChange={(e, val, reason) => {
+                    if (reason === 'clear') {
+                      setSelectedProduct(null);
+                      setCurrentItem(prev => ({ ...prev, productName: '', category: '', rate: '' }));
+                    } else if (reason === 'input' || reason === 'reset') {
+                      setCurrentItem(prev => ({ ...prev, productName: val || '' }));
+                    }
+                  }}
                   disabled={loading}
                   freeSolo
-                  onInputChange={(e, val) => {
-                    if (!val) return;
-                    // Allow typing a custom name if not in list
-                    setCurrentItem(prev => ({ ...prev, productName: val }));
-                  }}
                   renderOption={(props, option) => (
                     <Box component="li" {...props}>
                       <Box>
@@ -385,7 +408,7 @@ function CreateChallan({ user }) {
                   >
                     <MenuItem value="">— None —</MenuItem>
                     {categories.map(cat => (
-                      <MenuItem key={cat.id} value={cat.id}>{cat.name}</MenuItem>
+                      <MenuItem key={cat.id || cat._id} value={cat.name}>{cat.name}</MenuItem>
                     ))}
                   </Select>
                 </FormControl>
@@ -418,10 +441,10 @@ function CreateChallan({ user }) {
                   >
                     {categories.length > 0 ? (
                       categories.map(cat => (
-                        <MenuItem key={cat.id} value={cat.id}>{cat.name}</MenuItem>
+                        <MenuItem key={cat.id || cat._id} value={cat.name}>{cat.name}</MenuItem>
                       ))
                     ) : (
-                      <MenuItem value="piece">Piece</MenuItem>
+                      <MenuItem value="Piece">Piece</MenuItem>
                     )}
                   </Select>
                 </FormControl>
@@ -497,15 +520,15 @@ function CreateChallan({ user }) {
                     </TableHead>
                     <TableBody>
                       {items.map((item, idx) => {
-                        const category = categories.find(c => c.id === item.category);
+                        const catName = getCategoryDisplayName(item.category, categories);
                         const amount = parseFloat(item.quantity) * parseFloat(item.rate);
                         return (
                           <TableRow key={item.id} sx={{ '&:hover': { backgroundColor: '#f8f9fa' } }}>
                             <TableCell sx={{ color: '#999', fontSize: '0.8rem' }}>{idx + 1}</TableCell>
                             <TableCell sx={{ fontWeight: 600 }}>{item.productName}</TableCell>
                             <TableCell>
-                              {category ? (
-                                <Chip label={category.name} size="small" sx={{ backgroundColor: '#e3f2fd', color: '#1565c0', fontWeight: 600 }} />
+                              {catName ? (
+                                <Chip label={catName} size="small" sx={{ backgroundColor: '#e3f2fd', color: '#1565c0', fontWeight: 600 }} />
                               ) : (
                                 <Typography variant="body2" sx={{ color: '#bbb' }}>—</Typography>
                               )}

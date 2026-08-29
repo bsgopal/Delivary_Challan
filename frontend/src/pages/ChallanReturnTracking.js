@@ -15,6 +15,9 @@ import SearchIcon from '@mui/icons-material/Search';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import TimelineIcon from '@mui/icons-material/Timeline';
 import api from '../utils/api';
+import { getCategoryDisplayName } from '../utils/categoryHelper';
+import { printReturnedChallanBarcodes } from '../utils/barcodeHelper';
+import QrCode2Icon from '@mui/icons-material/QrCode2';
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 const toInputDate = (dateStr) => {
@@ -35,12 +38,12 @@ const cur = (n) =>
   '₹' + parseFloat(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // ── build the Return Report HTML document ───────────────────────────────────
-function buildReturnDocHTML(challan, company) {
+function buildReturnDocHTML(challan, company, categories = []) {
   const itemRows = challan.items.map((item, i) => `
     <tr style="background:${i % 2 === 0 ? '#fff' : '#fafafa'}">
       <td>${i + 1}</td>
       <td style="font-weight:600">${item.productName || ''}</td>
-      <td>${item.category || '—'}</td>
+      <td>${getCategoryDisplayName(item.category, categories) || '—'}</td>
       <td style="text-align:right">${item.quantity}</td>
       <td style="text-transform:capitalize">${item.packagingType || '—'}</td>
       <td style="text-align:right">${cur(item.rate)}</td>
@@ -398,60 +401,62 @@ function ChallanReturnTracking({ user }) {
   );
 
   return (
-    <Box sx={{ pb: 4 }}>
+    <Box sx={{ pb: 2 }}>
       {/* Header */}
-      <Box sx={{ mb: 4 }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, color: '#1a1a1a', mb: 0.5 }}>
+      <Box sx={{ mb: 1.5 }}>
+        <Typography variant="h5" sx={{ fontWeight: 800, color: '#0f1111' }}>
           Challan Return Tracking
         </Typography>
-        <Typography variant="body2" sx={{ color: '#666' }}>
+        <Typography variant="caption" sx={{ color: '#565959' }}>
           Track and manage challan returns. Click <strong>History</strong> on any row to see all collections.
         </Typography>
       </Box>
 
       {/* Stats */}
-      <Grid container spacing={2.5} sx={{ mb: 4 }}>
+      <Grid container spacing={1.5} sx={{ mb: 2 }}>
         {[
-          { label: 'Not Returned',       value: stats.notReturned,       color: '#c62828' },
-          { label: 'Partially Returned', value: stats.partiallyReturned, color: '#f57f17' },
-          { label: 'Fully Returned',     value: stats.fullyReturned,     color: '#2e7d32' },
-          { label: 'Overdue Items',       value: overdueChallans.length,  color: '#1565c0' },
+          { label: 'Not Returned',       value: stats.notReturned,       color: '#c40000' },
+          { label: 'Partially Returned', value: stats.partiallyReturned, color: '#b12704' },
+          { label: 'Fully Returned',     value: stats.fullyReturned,     color: '#007600' },
+          { label: 'Overdue Items',       value: overdueChallans.length,  color: '#007185' },
         ].map(s => (
-          <Grid item xs={12} sm={6} md={3} key={s.label}>
-            <Card sx={{ border: '1px solid #e0e0e0', p: 2.5, textAlign: 'center' }}>
-              <Typography variant="h6" sx={{ fontWeight: 700, color: s.color, mb: 1 }}>{s.value}</Typography>
-              <Typography variant="body2" sx={{ color: '#666' }}>{s.label}</Typography>
+          <Grid item xs={6} sm={3} key={s.label}>
+            <Card sx={{ border: '1px solid #d5d9d9', p: 1.2, borderLeft: `4px solid ${s.color}` }}>
+              <Typography variant="caption" sx={{ color: '#565959', fontWeight: 700, textTransform: 'uppercase', fontSize: '0.68rem', display: 'block' }}>{s.label}</Typography>
+              <Typography variant="h6" sx={{ fontWeight: 800, color: s.color, mt: 0.2 }}>{s.value}</Typography>
             </Card>
           </Grid>
         ))}
       </Grid>
 
       {overdueChallans.length > 0 && (
-        <Alert severity="warning" sx={{ mb: 3, borderRadius: '8px' }}>
+        <Alert severity="warning" sx={{ mb: 1.5, py: 0.5, borderRadius: '4px' }}>
           <strong>{overdueChallans.length} challan(s) are overdue!</strong> Please follow up with vendors for return.
         </Alert>
       )}
 
       {/* Search */}
-      <Card sx={{ border: '1px solid #e0e0e0', mb: 3, p: 2.5 }}>
-        <Grid container spacing={2} alignItems="center">
+      <Card sx={{ border: '1px solid #d5d9d9', mb: 1.5, p: 1.5 }}>
+        <Grid container spacing={1.5} alignItems="center">
           <Grid item xs={12} sm={8}>
             <TextField
               fullWidth
+              size="small"
               placeholder="Search by challan # or vendor name..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               InputProps={{
-                startAdornment: <InputAdornment position="start"><SearchIcon sx={{ color: '#999' }} /></InputAdornment>,
+                startAdornment: <InputAdornment position="start"><SearchIcon fontSize="small" sx={{ color: '#565959' }} /></InputAdornment>,
               }}
-              sx={{ '& .MuiOutlinedInput-root': { borderRadius: '8px', backgroundColor: '#f8f9fa' } }}
+              sx={{ '& .MuiOutlinedInput-root': { height: '32px' } }}
             />
           </Grid>
           <Grid item xs={12} sm={4} sx={{ display: 'flex', justifyContent: { xs: 'flex-start', sm: 'flex-end' } }}>
             <Button
               variant="outlined" startIcon={<RefreshIcon />}
               onClick={() => { fetchChallans(); fetchOverdueChallans(); }}
-              sx={{ textTransform: 'none', fontWeight: 600, borderRadius: '8px' }}
+              size="small"
+              sx={{ color: '#565959', borderColor: '#d5d9d9' }}
             >
               Refresh
             </Button>
@@ -567,14 +572,28 @@ function ChallanReturnTracking({ user }) {
 
                         {/* Update button */}
                         {challan.returnStatus !== 'fully_returned' ? (
-                          <Button size="small" variant="outlined" startIcon={<EditIcon />}
-                            onClick={() => openEditDialog(challan)}
-                            sx={{ textTransform: 'none', fontWeight: 600, borderRadius: '6px', fontSize: '0.75rem', px: 1 }}
-                          >
-                            Update
-                          </Button>
+                          <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+                            <Button size="small" variant="outlined" startIcon={<EditIcon />}
+                              onClick={() => openEditDialog(challan)}
+                              sx={{ textTransform: 'none', fontWeight: 600, borderRadius: '6px', fontSize: '0.75rem', px: 1 }}
+                            >
+                              Update
+                            </Button>
+                            {challan.returnStatus === 'partially_returned' && (
+                              <Tooltip title="Print Barcode Labels for Returned Items">
+                                <IconButton size="small" onClick={() => printReturnedChallanBarcodes(challan, company)} sx={{ color: '#007185' }}>
+                                  <QrCode2Icon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            )}
+                          </Box>
                         ) : (
                           <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+                            <Tooltip title="Print Barcode Labels">
+                              <IconButton size="small" onClick={() => printReturnedChallanBarcodes(challan, company)} sx={{ color: '#007185' }}>
+                                <QrCode2Icon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
                             <Tooltip title="Print History Report">
                               <IconButton size="small" onClick={() => handlePrintReturn(challan)} sx={{ color: '#f57c00' }}>
                                 <PrintIcon fontSize="small" />
@@ -585,8 +604,8 @@ function ChallanReturnTracking({ user }) {
                                 <DownloadIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
-                            <Typography variant="caption" sx={{ color: '#aaa', fontStyle: 'italic', whiteSpace: 'nowrap' }}>
-                              Closed
+                            <Typography variant="caption" sx={{ color: '#007600', fontStyle: 'italic', whiteSpace: 'nowrap', fontWeight: 700 }}>
+                              Fully Returned
                             </Typography>
                           </Box>
                         )}

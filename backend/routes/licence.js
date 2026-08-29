@@ -5,11 +5,8 @@ const Licence = require('../models/Licence');
 const User = require('../models/User');
 const Settings = require('../models/Settings');
 const { protect, platformOwnerOnly } = require('../middleware/auth');
-const { encryptLicence, decryptLicence, generateOTP, calcExpiryDate } = require('../utils/licence');
-const { sendOTPEmail, sendLicenceGeneratedEmail } = require('../utils/email');
-
-// ─── In-memory OTP store (keyed by session token, clears after use) ───────────
-const pendingOTPs = new Map();
+const { decryptLicence, generateOTP, calcExpiryDate } = require('../utils/licence');
+const { sendOTPEmail } = require('../utils/email');
 
 function maskEmail(email) {
   if (!email || !email.includes('@')) return '***';
@@ -17,96 +14,49 @@ function maskEmail(email) {
   return `${local[0]}***@${domain}`;
 }
 
-// ─── POST /api/licence/generate/request-otp  (Platform owner) ────────────────
-router.post('/generate/request-otp', protect, platformOwnerOnly, async (req, res) => {
-  try {
-    const otp = generateOTP();
-    const expiry = new Date(Date.now() + (parseInt(process.env.OTP_EXPIRY_MINUTES) || 10) * 60 * 1000);
-
-    // Use a unique session key so multiple concurrent requests don't collide
-    const sessionKey = `gen_${Date.now()}`;
-    pendingOTPs.set(sessionKey, { otp, expiry });
-
-    // Clean up expired entries
-    for (const [k, v] of pendingOTPs) {
-      if (new Date() > v.expiry) pendingOTPs.delete(k);
-    }
-
-    await sendOTPEmail(process.env.PLATFORM_OWNER_EMAIL, otp, 'licence generation');
-
-    res.json({ success: true, message: 'OTP sent to platform owner email', sessionKey });
-  } catch (err) {
-    console.error('[generate otp]', err.message);
-    res.status(500).json({ error: 'Failed to send OTP. Check SMTP settings in .env' });
+function extractField(payload, ...keys) {
+  for (const key of keys) {
+    if (payload[key] !== undefined && payload[key] !== null && payload[key] !== '') return payload[key];
   }
-});
+  return '';
+}
 
-// ─── POST /api/licence/generate  (Platform owner) ─────────────────────────────
-router.post('/generate', protect, platformOwnerOnly, async (req, res) => {
-  const { companyName, mobileNumber, email, adminMobile, adminPassword,
-          validityDays, amount, notes, otp, sessionKey } = req.body;
+function mapLicenceData(payload) {
+  return {
+    companyName: extractField(payload, 'name', 'companyName', 'pendingOwnerName', 'shopName'),
+    adminName: extractField(payload, 'pendingOwnerName', 'ownerName', 'name'),
+    mobileNumber: extractField(payload, 'contact', 'mobileNumber', 'mobile'),
+    email: extractField(payload, 'email', 'pendingOwnerEmail', 'companyEmail'),
+    adminMobile: extractField(payload, 'pendingOwnerMobile', 'adminMobile', 'ownerMobile'),
+    adminPasswordHash: extractField(payload, 'pendingOwnerPassword', 'adminPassword', 'password'),
+    validityDays: parseInt(extractField(payload, 'licenseDurationDays', 'validityDays', 'durationDays')) || 365,
+    startDate: payload.licenseStart ? new Date(payload.licenseStart) : new Date(),
+    expiryDate: payload.licenseEnd ? new Date(payload.licenseEnd) : calcExpiryDate(parseInt(extractField(payload, 'licenseDurationDays', 'validityDays', 'durationDays')) || 365),
+    planTier: extractField(payload, 'planTier', 'tier', 'plan'),
+    gstNumber: extractField(payload, 'gstNumber', 'gst', 'gstin'),
+    address: extractField(payload, 'address', 'companyAddress'),
+    amount: parseFloat(extractField(payload, 'amount', 'price')) || 0
+  };
+}
 
-  if (!companyName || !mobileNumber || !email || !adminMobile || !adminPassword || !validityDays || !otp) {
-    return res.status(400).json({ error: 'All fields are required' });
-  }
+async function ensureActivationArtifacts({ licence, data, passwordHash }) {
+  const adminMobile = data.adminMobile || data.mobileNumber || licence.adminMobile || licence.mobileNumber;
+  const resolvedPasswordHash = passwordHash || licence.adminPasswordHash || await bcrypt.hash('servepro123', 12);
 
-  // Verify OTP — check by sessionKey first, fall back to scanning all pending
-  let matched = false;
-  if (sessionKey && pendingOTPs.has(sessionKey)) {
-    const pending = pendingOTPs.get(sessionKey);
-    if (pending.otp === otp && new Date() <= pending.expiry) {
-      matched = true;
-      pendingOTPs.delete(sessionKey);
-    }
-  } else {
-    // Fallback: scan all pending OTPs (handles cases where sessionKey was lost)
-    for (const [k, v] of pendingOTPs) {
-      if (v.otp === otp && new Date() <= v.expiry) {
-        matched = true;
-        pendingOTPs.delete(k);
-        break;
-      }
-    }
+  if (!licence.adminPasswordHash && resolvedPasswordHash) {
+    licence.adminPasswordHash = resolvedPasswordHash;
+    await licence.save();
   }
 
-  if (!matched) {
-    return res.status(400).json({ error: 'Invalid or expired OTP' });
-  }
-
-  try {
-    const adminPasswordHash = await bcrypt.hash(adminPassword, 12);
-
-    const payload = {
-      companyName, mobileNumber, email, adminMobile,
-      validityDays: parseInt(validityDays),
-      createdAt: new Date().toISOString()
-    };
-
-    const licenceToken = encryptLicence(payload);
-
-    const startDate = new Date();
-    const expiryDate = calcExpiryDate(parseInt(validityDays));
-
-    const licence = await Licence.create({
-      companyName, mobileNumber, email, adminMobile, adminPasswordHash,
-      validityDays: parseInt(validityDays),
-      amount: parseFloat(amount) || 0,
-      notes: notes || '',
-      licenceToken,
-      status: 'active',       // ← active immediately, no activation step needed
-      startDate,
-      expiryDate
-    });
-
-    // Create the user account immediately so client can log in right away
+  if (adminMobile) {
     const existingUser = await User.findOne({ mobileNumber: adminMobile });
     if (!existingUser) {
       await User.collection.insertOne({
-        name: companyName,
+        name: data.adminName || data.companyName || licence.companyName || 'Admin',
         mobileNumber: adminMobile,
-        email,
-        password: adminPasswordHash,
-        companyName,
+        email: data.email || licence.email || '',
+        password: resolvedPasswordHash,
+        companyName: data.companyName || licence.companyName || '',
         role: 'admin',
         licenceId: licence._id,
         isActive: true,
@@ -114,55 +64,166 @@ router.post('/generate', protect, platformOwnerOnly, async (req, res) => {
         otpExpiry: null,
         createdAt: new Date()
       });
+      console.log('[licence/extract] missing user backfilled');
     } else {
       existingUser.licenceId = licence._id;
       existingUser.isActive = true;
+      if (!existingUser.email && (data.email || licence.email)) {
+        existingUser.email = data.email || licence.email;
+      }
+      if (!existingUser.companyName && (data.companyName || licence.companyName)) {
+        existingUser.companyName = data.companyName || licence.companyName;
+      }
       await existingUser.save();
+      console.log('[licence/extract] existing user linked to licence');
     }
+  } else {
+    console.log('[licence/extract] no adminMobile, skipping user creation');
+  }
 
-    // Create default settings for this licence
-    const existingSettings = await Settings.findOne({ licenceId: licence._id });
-    if (!existingSettings) {
-      await Settings.create({ licenceId: licence._id, companyInfo: { name: companyName } });
-    }
-
-    // Send confirmation email to platform owner
-    try {
-      await sendLicenceGeneratedEmail(process.env.PLATFORM_OWNER_EMAIL, {
-        companyName, mobileNumber, email, adminMobile, validityDays,
-        amount: amount || 0, licenceToken
-      });
-    } catch (emailErr) {
-      console.warn('[generate] Confirmation email failed:', emailErr.message);
-    }
-
-    res.status(201).json({
-      success: true,
-      message: 'Licence generated and activated successfully',
-      licenceToken,
+  const existingSettings = await Settings.findOne({ licenceId: licence._id });
+  if (!existingSettings) {
+    await Settings.create({
       licenceId: licence._id,
-      expiryDate
+      companyInfo: {
+        name: data.companyName || licence.companyName || '',
+        address: data.address || '',
+        phone: data.mobileNumber || adminMobile || '',
+        email: data.email || licence.email || '',
+        gst: data.gstNumber || '',
+        tagline: 'Garment Distribution System'
+      }
+    });
+    console.log('[licence/extract] missing settings backfilled');
+  }
+
+  return { adminMobile, passwordHash: resolvedPasswordHash };
+}
+
+router.post('/preview', async (req, res) => {
+  const { licenceToken } = req.body;
+  if (!licenceToken) return res.status(400).json({ error: 'Licence token required' });
+
+  const cleanToken = licenceToken.trim().replace(/\s+/g, '');
+
+  try {
+    const payload = decryptLicence(cleanToken);
+    const existing = await Licence.findOne({ licenceToken: cleanToken });
+    res.json({
+      success: true,
+      alreadyActivated: !!existing,
+      details: {
+        name: extractField(payload, 'name', 'companyName', 'pendingOwnerName', 'shopName'),
+        pendingOwnerName: extractField(payload, 'pendingOwnerName', 'name', 'ownerName'),
+        pendingOwnerEmail: extractField(payload, 'pendingOwnerEmail', 'email', 'ownerEmail'),
+        pendingOwnerMobile: extractField(payload, 'pendingOwnerMobile', 'adminMobile', 'ownerMobile'),
+        pendingOwnerRole: extractField(payload, 'pendingOwnerRole', 'role'),
+        planTier: extractField(payload, 'planTier', 'tier', 'plan'),
+        gstNumber: extractField(payload, 'gstNumber', 'gst', 'gstin'),
+        address: extractField(payload, 'address', 'companyAddress'),
+        contact: extractField(payload, 'contact', 'mobileNumber', 'mobile'),
+        licenseStart: payload.licenseStart,
+        licenseEnd: payload.licenseEnd
+      }
     });
   } catch (err) {
-    console.error('[generate]', err.message);
-    res.status(500).json({ error: 'Failed to generate licence' });
+    res.status(400).json({ error: 'Invalid licence token' });
   }
 });
 
-// ─── POST /api/licence/activate/request-otp  (User) ──────────────────────────
+router.post('/extract', async (req, res) => {
+  const { licenceToken } = req.body;
+  if (!licenceToken) return res.status(400).json({ error: 'Licence token required' });
+
+  const cleanToken = licenceToken.trim().replace(/\s+/g, '');
+  console.log('[licence/extract] token length:', cleanToken.length);
+
+  try {
+    const payload = decryptLicence(cleanToken);
+    console.log('[licence/extract] decrypted payload:', JSON.stringify(payload, null, 2));
+
+    const existing = await Licence.findOne({ licenceToken: cleanToken });
+    if (existing) {
+      console.log('[licence/extract] already activated:', existing._id);
+      const data = mapLicenceData(payload);
+      const { adminMobile } = await ensureActivationArtifacts({
+        licence: existing,
+        data,
+        passwordHash: existing.adminPasswordHash
+      });
+      return res.json({
+        success: true,
+        alreadyActivated: true,
+        message: 'Licence was already activated. Admin user and settings have been verified.',
+        companyName: existing.companyName || payload.name || '',
+        status: existing.status,
+        expiryDate: existing.expiryDate,
+        adminMobile
+      });
+    }
+
+    const data = mapLicenceData(payload);
+    console.log('[licence/extract] mapped data:', JSON.stringify(data, null, 2));
+
+    const passwordHash = data.adminPasswordHash
+      ? data.adminPasswordHash
+      : await bcrypt.hash('servepro123', 12);
+
+    const startDate = data.startDate;
+    const expiryDate = data.expiryDate;
+
+    console.log('[licence/extract] attempting Licence.create...');
+    const licence = await Licence.create({
+      companyName: data.companyName || 'Company',
+      mobileNumber: data.mobileNumber,
+      email: data.email,
+      adminMobile: data.adminMobile,
+      adminPasswordHash: passwordHash,
+      validityDays: data.validityDays || 365,
+      startDate: startDate,
+      expiryDate: expiryDate,
+      status: 'active',
+      amount: data.amount,
+      notes: '',
+      licenceToken: cleanToken,
+      renewalCount: 0
+    });
+    console.log('[licence/extract] Licence created:', licence._id);
+
+    const { adminMobile } = await ensureActivationArtifacts({
+      licence,
+      data,
+      passwordHash
+    });
+
+    console.log('[licence/extract] activation complete for:', data.companyName);
+    res.status(201).json({
+      success: true,
+      message: 'Licence activated successfully',
+      companyName: data.companyName,
+      adminMobile,
+      email: data.email,
+      expiryDate,
+      validityDays: data.validityDays,
+      planTier: data.planTier,
+      licenceId: licence._id
+    });
+  } catch (err) {
+    console.error('[licence/extract]', err.message);
+    res.status(400).json({ error: 'Invalid or corrupted licence token. Please check and try again.' });
+  }
+});
+
 router.post('/activate/request-otp', async (req, res) => {
   const { licenceToken } = req.body;
   if (!licenceToken) return res.status(400).json({ error: 'Licence token required' });
 
-  // Sanitise token – strip whitespace/newlines that can appear after copy-paste
   const cleanToken = licenceToken.trim().replace(/\s+/g, '');
 
   try {
-    // Validate token can be decrypted
     try { decryptLicence(cleanToken); }
     catch (decryptErr) {
-      console.error('[activate/request-otp] decrypt failed:', decryptErr.message);
-      return res.status(400).json({ error: 'Invalid licence token – cannot decrypt. Make sure you copied the full token.' });
+      return res.status(400).json({ error: 'Invalid licence token' });
     }
 
     const licence = await Licence.findOne({ licenceToken: cleanToken });
@@ -181,8 +242,7 @@ router.post('/activate/request-otp', async (req, res) => {
     try {
       await sendOTPEmail(licence.email, otp, isRenewal ? 'licence renewal' : 'licence activation');
     } catch (emailErr) {
-      console.error('[activate otp] Email send failed:', emailErr.message);
-      return res.status(500).json({ error: 'Failed to send OTP email. Check email config.' });
+      return res.status(500).json({ error: 'Failed to send OTP email.' });
     }
 
     res.json({
@@ -192,17 +252,14 @@ router.post('/activate/request-otp', async (req, res) => {
       companyName: licence.companyName
     });
   } catch (err) {
-    console.error('[activate/request-otp]', err.message);
     res.status(500).json({ error: 'Server error' });
   }
 });
 
-// ─── POST /api/licence/activate  (User) ──────────────────────────────────────
 router.post('/activate', async (req, res) => {
   const { licenceToken, otp } = req.body;
   if (!licenceToken || !otp) return res.status(400).json({ error: 'Licence token and OTP required' });
 
-  // Sanitise token
   const cleanToken = licenceToken.trim().replace(/\s+/g, '');
 
   try {
@@ -235,15 +292,13 @@ router.post('/activate', async (req, res) => {
     await licence.save();
 
     if (!isRenewal) {
-      // First activation – create the user account
       const existingUser = await User.findOne({ mobileNumber: licence.adminMobile });
       if (!existingUser) {
-        // Insert directly with already-hashed password to bypass double-hashing
         await User.collection.insertOne({
           name: licence.companyName,
-          mobileNumber: licence.adminMobile,
+          mobileNumber: licence.adminMobile || licence.mobileNumber,
           email: licence.email,
-          password: licence.adminPasswordHash,
+          password: licence.adminPasswordHash || (await bcrypt.hash('servepro123', 12)),
           companyName: licence.companyName,
           role: 'admin',
           licenceId: licence._id,
@@ -253,18 +308,13 @@ router.post('/activate', async (req, res) => {
           createdAt: new Date()
         });
       } else {
-        // User exists (re-activation after deletion?) – update licence link
         existingUser.licenceId = licence._id;
         await existingUser.save();
       }
 
-      // Create default settings for this licence if not exists
       const existingSettings = await Settings.findOne({ licenceId: licence._id });
       if (!existingSettings) {
-        await Settings.create({
-          licenceId: licence._id,
-          companyInfo: { name: licence.companyName }
-        });
+        await Settings.create({ licenceId: licence._id, companyInfo: { name: licence.companyName } });
       }
     }
 
@@ -276,12 +326,10 @@ router.post('/activate', async (req, res) => {
       companyName: licence.companyName
     });
   } catch (err) {
-    console.error('[activate]', err.message);
     res.status(500).json({ error: 'Activation failed. Please try again.' });
   }
 });
 
-// ─── GET /api/licence/status  (Any logged-in user) ────────────────────────────
 router.get('/status', protect, async (req, res) => {
   if (req.isPlatformOwner) {
     return res.json({ success: true, isPlatformOwner: true, licenceRequired: false });
@@ -314,7 +362,6 @@ router.get('/status', protect, async (req, res) => {
   }
 });
 
-// ─── GET /api/licence/list  (Platform owner only) ─────────────────────────────
 router.get('/list', protect, platformOwnerOnly, async (req, res) => {
   try {
     const licences = await Licence.find().sort({ createdAt: -1 });
@@ -345,7 +392,6 @@ router.get('/list', protect, platformOwnerOnly, async (req, res) => {
   }
 });
 
-// ─── PUT /api/licence/revoke/:id  (Platform owner only) ──────────────────────
 router.put('/revoke/:id', protect, platformOwnerOnly, async (req, res) => {
   try {
     const licence = await Licence.findByIdAndUpdate(
@@ -358,7 +404,6 @@ router.put('/revoke/:id', protect, platformOwnerOnly, async (req, res) => {
   }
 });
 
-// --- PUT /api/licence/status/:id  (Platform owner only) ----------------------
 router.put('/status/:id', protect, platformOwnerOnly, async (req, res) => {
   try {
     const { status } = req.body;
@@ -377,4 +422,3 @@ router.put('/status/:id', protect, platformOwnerOnly, async (req, res) => {
 });
 
 module.exports = router;
-

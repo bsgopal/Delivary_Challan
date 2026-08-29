@@ -1,166 +1,96 @@
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const path = require('path');
-const { spawn } = require('child_process');
-const http = require('http');
-const fs = require('fs');
 
-// ─── Backend ──────────────────────────────────────────────────────────────────
-let backendProcess = null;
+let mainWindow;
+let serverInstance;
 
-function getBackendScript() {
+const PORT = 5000;
+process.env.PORT = String(PORT);
+process.env.ELECTRON_RUN = 'true';
+process.env.NODE_ENV = 'production';
+
+if (!process.env.MONGODB_URI) process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/delivery_challan';
+if (!process.env.JWT_SECRET) process.env.JWT_SECRET = 'RenicTech';
+
+app.setAppUserModelId('com.renicgarments.deliverychallan');
+
+if (app.isPackaged) {
+  process.env.FRONTEND_BUILD_DIR = path.join(process.resourcesPath, 'frontend', 'build');
+} else {
+  process.env.FRONTEND_BUILD_DIR = path.join(__dirname, '..', 'frontend', 'build');
+}
+
+function getBackendPath() {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, 'backend', 'server.js');
   }
-  return path.join(__dirname, '..', 'backend', 'server.js');
+  return path.join(__dirname, '..', 'backend', 'server');
 }
 
-function getEnvFilePath() {
+function getIconPath() {
+  const fs = require('fs');
   if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'backend', '.env');
+    const p1 = path.join(process.resourcesPath, 'backend', 'icon.ico');
+    if (fs.existsSync(p1)) return p1;
+    const p2 = path.join(process.resourcesPath, 'build', 'icon.ico');
+    if (fs.existsSync(p2)) return p2;
+    return path.join(process.resourcesPath, 'icon.ico');
   }
-  return path.join(__dirname, '..', 'backend', '.env');
+  return path.join(__dirname, 'build', 'icon.ico');
 }
 
-function startBackend() {
-  const serverScript = getBackendScript();
-  const envFile = getEnvFilePath();
-  const electronExe = process.execPath;
-
-  // Load .env values from the backend .env file
-  let envOverrides = {};
-  if (fs.existsSync(envFile)) {
-    const envContent = fs.readFileSync(envFile, 'utf8');
-    envContent.split('\n').forEach(line => {
-      const match = line.match(/^([^#=]+)=(.*)$/);
-      if (match) {
-        envOverrides[match[1].trim()] = match[2].trim();
-      }
-    });
-  }
-
-  // The backend folder (contains server.js and node_modules)
-  const backendDir = path.dirname(serverScript);
-
-  const env = Object.assign({}, process.env, envOverrides, {
-    PORT: '5000',
-    FRONTEND_BUILD_DIR: app.isPackaged
-      ? path.join(process.resourcesPath, 'frontend', 'build')
-      : path.join(__dirname, '..', 'frontend', 'build'),
-    ELECTRON_RUN_AS_NODE: '1',
-    // Tell Node where to find node_modules when running server.js inside the package
-    NODE_PATH: path.join(backendDir, 'node_modules'),
-  });
-
-  console.log(`[backend] Starting: ${electronExe} ${serverScript}`);
-  console.log(`[backend] Backend dir: ${backendDir}`);
-  console.log(`[backend] MongoDB URI: ${env.MONGODB_URI}`);
-
-  backendProcess = spawn(electronExe, [serverScript], {
-    env,
-    cwd: backendDir,          // ← run from backend folder so relative requires work
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-
-  backendProcess.stdout.on('data', (d) => console.log('[backend]', d.toString().trim()));
-  backendProcess.stderr.on('data', (d) => console.error('[backend-err]', d.toString().trim()));
-  backendProcess.on('exit', (code, signal) => {
-    console.log(`[backend] exited code=${code} signal=${signal}`);
-    backendProcess = null;
-  });
+async function startServer() {
+  const serverPath = getBackendPath();
+  const { startServer: boot } = require(serverPath);
+  serverInstance = await boot(PORT);
 }
-
-function stopBackend() {
-  if (backendProcess) {
-    backendProcess.kill();
-    backendProcess = null;
-  }
-}
-
-// ─── Wait for backend health check ───────────────────────────────────────────
-function waitForBackend(retries = 60, delay = 1000) {
-  return new Promise((resolve, reject) => {
-    const attempt = () => {
-      http
-        .get('http://localhost:5000/api/health', (res) => {
-          let data = '';
-          res.on('data', d => data += d);
-          res.on('end', () => {
-            try {
-              const json = JSON.parse(data);
-              if (json.mongodb === 'connected') resolve();
-              else if (retries-- > 0) setTimeout(attempt, delay);
-              else reject(new Error('MongoDB did not connect in time'));
-            } catch {
-              if (retries-- > 0) setTimeout(attempt, delay);
-              else reject(new Error('Backend health check failed'));
-            }
-          });
-        })
-        .on('error', () => {
-          if (retries-- > 0) setTimeout(attempt, delay);
-          else reject(new Error('Backend did not start in time'));
-        });
-    };
-    attempt();
-  });
-}
-
-// ─── Window ───────────────────────────────────────────────────────────────────
-let mainWindow = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
+    width: 1400,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 700,
     title: 'Delivery Challan ERP',
+    icon: getIconPath(),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true,
       nodeIntegration: false,
+      contextIsolation: true,
+      preload: path.join(__dirname, 'preload.js'),
     },
-    show: false,
   });
 
-  mainWindow.loadURL('http://localhost:5000');
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.loadURL(`http://localhost:${PORT}`);
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    console.log('Window loaded successfully');
+  });
+
+  mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+    console.error('Window failed to load:', errorCode, errorDescription);
+  });
+
   mainWindow.on('closed', () => { mainWindow = null; });
-  mainWindow.removeMenu();
 }
 
-// ─── Lifecycle ────────────────────────────────────────────────────────────────
 app.whenReady().then(async () => {
   try {
-    startBackend();
-    await waitForBackend();
-    createWindow();
-  } catch (err) {
-    dialog.showErrorBox(
-      'Startup Error',
-      `Failed to start the backend server.\n\n${err.message}\n\nPlease make sure MongoDB is running on your machine.\n\nYou can download MongoDB Community Edition from:\nhttps://www.mongodb.com/try/download/community`
-    );
-    app.quit();
+    await startServer();
+  } catch (e) {
+    console.error('Failed to start server:', e);
   }
+  createWindow();
+  console.log(`Delivery Challan ERP started on http://localhost:${PORT}`);
 });
 
 app.on('window-all-closed', () => {
-  stopBackend();
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('activate', async () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
-    try {
-      await waitForBackend();
-      createWindow();
-    } catch {
-      startBackend();
-      await waitForBackend();
-      createWindow();
-    }
-  }
+app.on('activate', () => {
+  if (mainWindow === null) createWindow();
 });
 
-app.on('before-quit', stopBackend);
+app.on('before-quit', () => {
+  if (serverInstance) serverInstance.close();
+});

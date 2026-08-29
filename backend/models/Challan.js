@@ -7,7 +7,7 @@ const itemSchema = new mongoose.Schema({
   packagingType: { type: String, default: 'piece' },
   rate: { type: Number, default: 0 },
   amount: { type: Number, default: 0 }
-}, { _id: true });
+}, { _id: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 const returnHistorySchema = new mongoose.Schema({
   returnStatus: String,
@@ -45,6 +45,6 @@ const challanSchema = new mongoose.Schema({
   lastReturnedAt: Date,
   lastUpdated: Date,
   returnHistory: [returnHistorySchema]
-}, { timestamps: true });
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 module.exports = mongoose.model('Challan', challanSchema);

@@ -1,38 +1,30 @@
 const mongoose = require('mongoose');
 
 const licenceSchema = new mongoose.Schema({
-  // Company / user details entered at licence generation time
-  companyName: { type: String, required: true, trim: true },
-  mobileNumber: { type: String, required: true, trim: true },
-  email: { type: String, required: true, trim: true, lowercase: true },
-  adminMobile: { type: String, required: true, trim: true },
-  // Password is stored hashed (used to create user on first activation)
-  adminPasswordHash: { type: String, required: true },
+  companyName: { type: String, trim: true, default: '' },
+  mobileNumber: { type: String, trim: true, default: '' },
+  email: { type: String, trim: true, lowercase: true, default: '' },
+  adminMobile: { type: String, trim: true, default: '' },
+  adminPasswordHash: { type: String, default: '' },
 
-  // Licence validity
-  validityDays: { type: Number, required: true },  // total days
-  startDate: { type: Date, default: null },         // set when user first activates
-  expiryDate: { type: Date, default: null },        // startDate + validityDays
+  validityDays: { type: Number, default: 0 },
+  startDate: { type: Date, default: null },
+  expiryDate: { type: Date, default: null },
 
-  // Status
   status: {
     type: String,
     enum: ['pending_activation', 'active', 'expired', 'revoked'],
-    default: 'pending_activation'
+    default: 'active'
   },
 
-  // Financial tracking (for platform owner records)
   amount: { type: Number, default: 0 },
   notes: { type: String, default: '' },
 
-  // The encrypted token string (what gets sent to the user)
-  licenceToken: { type: String, required: true, unique: true },
+  licenceToken: { type: String, unique: true, sparse: true, default: '' },
 
-  // Renewal tracking
   renewalCount: { type: Number, default: 0 },
   lastRenewalDate: { type: Date, default: null },
 
-  // OTP for licence activation / renewal
   activationOtp: { type: String, default: null },
   activationOtpExpiry: { type: Date, default: null },
 
@@ -45,7 +37,6 @@ licenceSchema.pre('save', function (next) {
   next();
 });
 
-// Check if licence is within the 7-day expiry warning window
 licenceSchema.methods.isExpiringSoon = function () {
   if (!this.expiryDate) return false;
   const now = new Date();

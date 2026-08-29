@@ -6,7 +6,7 @@ const productSchema = new mongoose.Schema({
   category: { type: String, default: '' },
   description: { type: String, default: '' },
   defaultRate: { type: Number, default: 0 }
-}, { timestamps: true });
+}, { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } });
 
 productSchema.index({ licenceId: 1, productName: 1 }, { unique: true });
 

@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const Challan = require('../models/Challan');
 const Barcode = require('../models/Barcode');
+const PackagingCategory = require('../models/PackagingCategory');
+const Product = require('../models/Product');
+const Settings = require('../models/Settings');
 const { protect, requireLicence } = require('../middleware/auth');
 const { generateChallanNumber, generateBarcodeNumber } = require('../utils/generateNumbers');
 
@@ -9,52 +12,126 @@ const { generateChallanNumber, generateBarcodeNumber } = require('../utils/gener
 router.post('/', protect, requireLicence, async (req, res) => {
   const { vendorId, vendorName, vendorMobile, gstNumber, address, items, remarks, returnDate } = req.body;
   if (!vendorId || !items || items.length === 0) return res.status(400).json({ error: 'Vendor and items required' });
-  if (!returnDate) return res.status(400).json({ error: 'Return date is required' });
 
   try {
-    const challanNumber = await generateChallanNumber(req.licenceId);
-    const mappedItems = items.map(item => ({
-      productName: item.productName,
-      category: item.category || '',
-      quantity: parseInt(item.quantity) || 0,
-      packagingType: item.packagingType || 'piece',
-      rate: parseFloat(item.rate) || 0,
-      amount: (parseInt(item.quantity) || 0) * (parseFloat(item.rate) || 0)
-    }));
+    // Resolve any raw ObjectId category or packagingType strings to category names, or pull from Product
+    const categories = await PackagingCategory.find({ licenceId: req.licenceId });
+    const products = await Product.find({ licenceId: req.licenceId });
 
-    const challan = await Challan.create({
-      userId: req.user._id,
-      licenceId: req.licenceId,
-      challanNumber,
-      vendorId,
-      vendorName,
-      vendorMobile,
-      gstNumber,
-      address,
-      items: mappedItems,
-      totalQuantity: mappedItems.reduce((s, i) => s + i.quantity, 0),
-      totalAmount: mappedItems.reduce((s, i) => s + i.amount, 0),
-      remarks: remarks || '',
-      returnDate: new Date(returnDate),
-      status: 'active',
-      returnStatus: 'not_returned',
-      returnedQuantity: 0,
-      returnHistory: []
+    const mappedItems = items.map(item => {
+      let categoryName = item.category || '';
+      if (/^[0-9a-fA-F]{24}$/.test(categoryName)) {
+        const foundCat = categories.find(c => c._id.toString() === categoryName || c.id === categoryName);
+        categoryName = foundCat ? foundCat.name : '';
+      }
+
+      // If category is still empty, fallback to product's saved category
+      if (!categoryName && item.productName) {
+        const matchedProduct = products.find(p => p.productName.toLowerCase() === item.productName.trim().toLowerCase());
+        if (matchedProduct && matchedProduct.category) {
+          categoryName = matchedProduct.category;
+          if (/^[0-9a-fA-F]{24}$/.test(categoryName)) {
+            const foundCat = categories.find(c => c._id.toString() === categoryName || c.id === categoryName);
+            categoryName = foundCat ? foundCat.name : '';
+          }
+        }
+      }
+
+      let packagingType = item.packagingType || 'piece';
+      if (/^[0-9a-fA-F]{24}$/.test(packagingType)) {
+        const foundPkg = categories.find(c => c._id.toString() === packagingType || c.id === packagingType);
+        packagingType = foundPkg ? foundPkg.name : 'piece';
+      }
+
+      return {
+        productName: item.productName,
+        category: categoryName,
+        quantity: parseInt(item.quantity) || 0,
+        packagingType: packagingType,
+        rate: parseFloat(item.rate) || 0,
+        amount: (parseInt(item.quantity) || 0) * (parseFloat(item.rate) || 0)
+      };
     });
 
-    // Auto-generate barcodes for each item
-    for (const item of mappedItems) {
-      const barcodeNumber = await generateBarcodeNumber(req.licenceId);
-      await Barcode.create({
-        licenceId: req.licenceId,
-        barcodeNumber,
-        challanId: challan._id,
-        challanNumber: challan.challanNumber,
-        productName: item.productName,
-        category: item.category,
-        quantity: item.quantity,
-        packagingType: item.packagingType
-      });
+    let challan;
+    let attempts = 0;
+    const requestedChallanNumber = req.body.challanNumber ? req.body.challanNumber.trim() : null;
+
+    while (attempts < 5) {
+      attempts++;
+      try {
+        let challanNumber;
+        if (attempts === 1 && requestedChallanNumber) {
+          const exists = await Challan.exists({ challanNumber: requestedChallanNumber });
+          if (!exists) {
+            challanNumber = requestedChallanNumber;
+            const match = requestedChallanNumber.match(/\d+/);
+            if (match) {
+              const num = parseInt(match[0], 10);
+              await Settings.findOneAndUpdate(
+                { licenceId: req.licenceId },
+                { $max: { 'challanNumberConfig.nextNumber': num + 1 } }
+              );
+            }
+          } else {
+            challanNumber = await generateChallanNumber(req.licenceId);
+          }
+        } else {
+          challanNumber = await generateChallanNumber(req.licenceId);
+        }
+
+        challan = await Challan.create({
+          userId: req.user._id,
+          licenceId: req.licenceId,
+          challanNumber,
+          vendorId,
+          vendorName,
+          vendorMobile,
+          gstNumber,
+          address,
+          items: mappedItems,
+          totalQuantity: mappedItems.reduce((s, i) => s + i.quantity, 0),
+          totalAmount: mappedItems.reduce((s, i) => s + i.amount, 0),
+          remarks: remarks || '',
+          returnDate: returnDate ? new Date(returnDate) : null,
+          status: 'active',
+          returnStatus: 'not_returned',
+          returnedQuantity: 0,
+          returnHistory: []
+        });
+
+        // Auto-generate barcodes for each item
+        for (const item of mappedItems) {
+          let barcodeCreated = false;
+          let bcAttempts = 0;
+          while (!barcodeCreated && bcAttempts < 5) {
+            bcAttempts++;
+            try {
+              const barcodeNumber = await generateBarcodeNumber(req.licenceId);
+              await Barcode.create({
+                licenceId: req.licenceId,
+                barcodeNumber,
+                challanId: challan._id,
+                challanNumber: challan.challanNumber,
+                productName: item.productName,
+                category: item.category,
+                quantity: item.quantity,
+                packagingType: item.packagingType
+              });
+              barcodeCreated = true;
+            } catch (bcErr) {
+              if (bcErr.code !== 11000) throw bcErr;
+            }
+          }
+        }
+
+        break; // Successfully created
+      } catch (createErr) {
+        if (createErr.code === 11000 && attempts < 5) {
+          continue; // Retry with next generated sequence number
+        }
+        throw createErr;
+      }
     }
 
     res.status(201).json({ success: true, challan });
@@ -213,9 +290,43 @@ router.put('/:challanId/return-status', protect, requireLicence, async (req, res
 // PUT /api/challans/:challanId
 router.put('/:challanId', protect, requireLicence, async (req, res) => {
   try {
+    const updateData = { ...req.body };
+    if (Array.isArray(updateData.items)) {
+      const categories = await PackagingCategory.find({ licenceId: req.licenceId });
+      const products = await Product.find({ licenceId: req.licenceId });
+
+      updateData.items = updateData.items.map(item => {
+        let categoryName = item.category || '';
+        if (/^[0-9a-fA-F]{24}$/.test(categoryName)) {
+          const foundCat = categories.find(c => c._id.toString() === categoryName || c.id === categoryName);
+          categoryName = foundCat ? foundCat.name : '';
+        }
+        if (!categoryName && item.productName) {
+          const matchedProduct = products.find(p => p.productName.toLowerCase() === item.productName.trim().toLowerCase());
+          if (matchedProduct && matchedProduct.category) {
+            categoryName = matchedProduct.category;
+            if (/^[0-9a-fA-F]{24}$/.test(categoryName)) {
+              const foundCat = categories.find(c => c._id.toString() === categoryName || c.id === categoryName);
+              categoryName = foundCat ? foundCat.name : '';
+            }
+          }
+        }
+        let packagingType = item.packagingType || 'piece';
+        if (/^[0-9a-fA-F]{24}$/.test(packagingType)) {
+          const foundPkg = categories.find(c => c._id.toString() === packagingType || c.id === packagingType);
+          packagingType = foundPkg ? foundPkg.name : 'piece';
+        }
+        return {
+          ...item,
+          category: categoryName,
+          packagingType: packagingType
+        };
+      });
+    }
+
     const challan = await Challan.findOneAndUpdate(
       { _id: req.params.challanId, licenceId: req.licenceId },
-      { $set: req.body },
+      { $set: updateData },
       { new: true }
     );
     if (!challan) return res.status(404).json({ error: 'Challan not found' });

@@ -30,7 +30,10 @@ import EditIcon from '@mui/icons-material/Edit';
 import SaveIcon from '@mui/icons-material/Save';
 import CancelIcon from '@mui/icons-material/Cancel';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import DownloadIcon from '@mui/icons-material/Download';
+import PrintIcon from '@mui/icons-material/Print';
 import api from '../utils/api';
+import { getCategoryDisplayName } from '../utils/categoryHelper';
 
 function ChallanDetail({ user }) {
   const { challanId } = useParams();
@@ -126,27 +129,66 @@ function ChallanDetail({ user }) {
   const isClosed = challan.returnStatus === 'fully_returned' || challan.status === 'closed';
 
   const getCategoryName = (catId) => {
-    const cat = categories.find(c => c.id === catId);
-    return cat ? cat.name : catId || '';
+    return getCategoryDisplayName(catId, categories);
+  };
+
+  const handleExportCSV = () => {
+    if (!challan) return;
+    let rows = [];
+    const filename = `challan-${challan.challanNumber}.csv`;
+    rows.push(['Challan #', 'Vendor', 'Created Date', 'Item Name', 'Category', 'Quantity', 'Packaging Type', 'Rate (₹)', 'Amount (₹)', 'Status']);
+    (challan.items || []).forEach(i => {
+      rows.push([
+        challan.challanNumber, challan.vendorName, new Date(challan.createdAt).toLocaleDateString('en-IN'),
+        i.productName || '—', getCategoryDisplayName(i.category, categories) || '—',
+        i.quantity || 0, getCategoryDisplayName(i.packagingType, categories) || i.packagingType || 'Piece',
+        (i.rate || 0).toFixed(2), (i.amount || (i.quantity * i.rate) || 0).toFixed(2), challan.status
+      ]);
+    });
+    const csv = rows.map(r => r.map(v => `"${v != null ? v : ''}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
-    <Box sx={{ pb: 4 }}>
+    <Box sx={{ pb: 2 }}>
       {/* Back Button and Page Header */}
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
         <Box>
           <Button 
             startIcon={<ArrowBackIcon />} 
             onClick={() => navigate('/challans')}
-            sx={{ textTransform: 'none', mb: 1 }}
+            size="small"
+            sx={{ textTransform: 'none', mb: 0.5, color: '#007185' }}
           >
             Back to Challans
           </Button>
-          <Typography variant="h4" sx={{ fontWeight: 700, color: '#1a1a1a' }}>
+          <Typography variant="h5" sx={{ fontWeight: 800, color: '#0f1111' }}>
             Challan #{challan.challanNumber}
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
+          <Button
+            variant="contained"
+            color="secondary"
+            startIcon={<DownloadIcon />}
+            onClick={handleExportCSV}
+            size="small"
+          >
+            Export CSV
+          </Button>
+          <Button
+            variant="outlined"
+            startIcon={<PrintIcon />}
+            onClick={() => window.open(`/challan/${challan.id || challan._id || challanId}/print`, '_blank')}
+            size="small"
+            sx={{ color: '#0f1111', borderColor: '#d5d9d9' }}
+          >
+            Print / PDF
+          </Button>
           {!editing ? (
             <Button
               variant="contained"
@@ -341,7 +383,9 @@ function ChallanDetail({ user }) {
                           )}
                         </TableCell>
                         <TableCell align="right">{item.quantity}</TableCell>
-                        <TableCell sx={{ textTransform: 'capitalize' }}>{item.packagingType}</TableCell>
+                        <TableCell sx={{ textTransform: 'capitalize' }}>
+                          {getCategoryDisplayName(item.packagingType, categories) || 'Piece'}
+                        </TableCell>
                         <TableCell align="right">₹{item.rate.toFixed(2)}</TableCell>
                         <TableCell align="right" sx={{ fontWeight: 600, color: '#1565c0' }}>
                           ₹{item.amount.toFixed(2)}
